@@ -36,6 +36,7 @@ const streamChatSchema = z.object({
   message: z.string().min(1).max(24000),
   modelId: z.string().optional(),
   regenerateFromMessageId: z.string().optional(),
+  skipSaveUserMessage: z.boolean().optional().default(false),
   attachmentIds: z.array(z.string()).optional().default([]),
 });
 
@@ -179,8 +180,8 @@ router.post('/stream', async (req: AuthenticatedRequest, res) => {
     fileAssetId: a.id,
   }));
 
-  // Save user message (unless regenerating the preceding turn)
-  if (!parsed.data.regenerateFromMessageId) {
+  // Save user message (unless regenerating or retrying an already-saved turn)
+  if (!parsed.data.regenerateFromMessageId && !parsed.data.skipSaveUserMessage) {
     const userMsg = {
       id: uuidv4(),
       conversationId: conv.id,

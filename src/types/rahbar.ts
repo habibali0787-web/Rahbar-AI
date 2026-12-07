@@ -280,13 +280,25 @@ export interface ResearchSession {
   createdAt: string;
 }
 
+export type CreativeAspectRatio = '1:1' | '9:16' | '16:9' | '3:4' | '4:3';
+
+export interface CreativeReferenceAsset {
+  assetId: string;
+  fileName: string;
+  mimeType: string;
+  roleLabel: string;
+}
+
 export interface CreativeJob {
   id: string;
   userId: string;
   modality: 'image' | 'video' | 'audio';
   subType: string;
+  aspectRatio?: CreativeAspectRatio;
   prompt: string;
   generatedBrief: string;
+  referenceImages?: CreativeReferenceAsset[];
+  modelUsed?: string;
   status: 'drafted' | 'configuration_required' | 'completed' | 'failed';
   providerRequired: string;
   outputUrl: string | null;

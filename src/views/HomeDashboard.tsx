@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusLabel } from '../components/common/StatusLabel';
+import { PWAInstallCard } from '../components/pwa/PWAInstallUI';
 import { useAuth } from '../context/AuthContext';
 import { api, fileToBase64 } from '../services/api';
 import {
@@ -194,9 +195,11 @@ export function HomeDashboard({
   const totalCost = usage.reduce((acc, u) => acc + u.estimatedCostUsd, 0);
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5 sm:space-y-6">
+      <PWAInstallCard />
+
       {/* Welcome + Command Hero */}
-      <section className="rounded-2xl border border-slate-800/90 bg-[#0B1222] p-5 sm:p-7">
+      <section className="rounded-2xl border border-slate-800/90 bg-[#0B1222] p-4 sm:p-7">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
           <div>
             <p className="text-xs text-slate-400 mb-1">

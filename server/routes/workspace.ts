@@ -13,7 +13,11 @@ import {
   verifyProviderToken,
   verifyPublicYouTubeChannel,
 } from '../services/accountVerifier.ts';
-import { generateGeminiText, runGroundedResearch } from '../services/ai/geminiAdapter.ts';
+import {
+  generateGeminiCreativeSpec,
+  generateGeminiText,
+  runGroundedResearch,
+} from '../services/ai/geminiAdapter.ts';
 import { AuthenticatedRequest, requireAuth } from '../services/auth.ts';
 import {
   getDb,
@@ -115,7 +119,11 @@ router.post('/files/upload', (req: AuthenticatedRequest, res) => {
   const buffer = Buffer.from(cleanBase64, 'base64');
   const safeName = parsed.data.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
   const storageFileName = `${uuidv4()}_${safeName}`;
-  const fullPath = path.join(UPLOADS_DIR, storageFileName);
+  const uploadsRoot = path.resolve(UPLOADS_DIR);
+  const fullPath = path.resolve(uploadsRoot, storageFileName);
+  if (!fullPath.startsWith(uploadsRoot + path.sep)) {
+    return res.status(400).json({ error: 'Invalid upload destination.' });
+  }
   fs.writeFileSync(fullPath, buffer);
 
   const db = getDb();
@@ -143,10 +151,13 @@ router.get('/files/:id/content', (req: AuthenticatedRequest, res) => {
     (f) => f.id === req.params.id && f.userId === req.user!.id
   );
   if (!asset) return res.status(404).json({ error: 'File not found.' });
-  const fullPath = path.resolve(UPLOADS_DIR, path.basename(asset.storagePath));
-  if (!fs.existsSync(fullPath)) return res.status(404).json({ error: 'File content missing.' });
+  const uploadsRoot = path.resolve(UPLOADS_DIR);
+  const fullPath = path.resolve(uploadsRoot, path.basename(asset.storagePath));
+  if (!fullPath.startsWith(uploadsRoot + path.sep) || !fs.existsSync(fullPath)) {
+    return res.status(404).json({ error: 'File content missing.' });
+  }
   res.setHeader('Content-Type', asset.mimeType);
-  res.setHeader('Content-Disposition', `inline; filename="${asset.fileName}"`);
+  res.setHeader('Content-Disposition', `inline; filename="${asset.fileName.replace(/["\r\n]/g, '_')}"`);
   fs.createReadStream(fullPath).pipe(res);
 });
 
@@ -235,35 +246,122 @@ router.post('/creative', async (req: AuthenticatedRequest, res) => {
   const schema = z.object({
     modality: z.enum(['image', 'video', 'audio']),
     subType: z.string().min(1).max(80),
-    prompt: z.string().min(2).max(2000),
+    aspectRatio: z.enum(['1:1', '9:16', '16:9', '3:4', '4:3']).optional().default('1:1'),
+    prompt: z.string().min(2).max(4000),
+    referenceImages: z
+      .array(
+        z.object({
+          assetId: z.string().optional(),
+          fileName: z.string().min(1).max(200),
+          mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
+          roleLabel: z.string().max(80).optional().default('Reference Image'),
+          base64Data: z.string().max(12_000_000).optional(),
+        })
+      )
+      .max(4)
+      .optional()
+      .default([]),
   });
   const parsed = schema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: 'Prompt required.' });
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Prompt and valid reference image details are required.' });
+  }
 
   const providerMap = {
-    image: 'Gemini Image / Paid Media Provider',
+    image: 'Gemini Paid Image Synthesis (gemini-3.1-flash-lite-image)',
     video: 'Gemini Omni Video / External Video Engine',
     audio: 'Gemini TTS / Audio Synthesis Provider',
   };
 
   try {
-    // Use Gemini text/creative direction to generate an actionable production specification/script
-    // while transparently marking direct binary media synthesis as Configuration Required unless enabled.
-    const { text } = await generateGeminiText({
+    const db = getDb();
+    const uploadsRoot = path.resolve(UPLOADS_DIR);
+    const savedRefs: Array<{
+      assetId: string;
+      fileName: string;
+      mimeType: string;
+      roleLabel: string;
+      storagePath: string;
+    }> = [];
+
+    for (const ref of parsed.data.referenceImages) {
+      if (ref.assetId) {
+        const existing = db.mediaAssets.find(
+          (a) => a.id === ref.assetId && a.userId === req.user!.id
+        );
+        if (existing) {
+          savedRefs.push({
+            assetId: existing.id,
+            fileName: existing.fileName,
+            mimeType: existing.mimeType,
+            roleLabel: ref.roleLabel,
+            storagePath: existing.storagePath,
+          });
+          continue;
+        }
+      }
+      if (ref.base64Data) {
+        const cleanBase64 = ref.base64Data.includes(',')
+          ? ref.base64Data.split(',')[1]
+          : ref.base64Data;
+        const buffer = Buffer.from(cleanBase64, 'base64');
+        if (buffer.length === 0 || buffer.length > 8 * 1024 * 1024) {
+          return res.status(400).json({ error: 'Each reference image must be under 8MB.' });
+        }
+        const safeName = ref.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+        const storageFileName = `${uuidv4()}_${safeName}`;
+        const fullPath = path.resolve(uploadsRoot, storageFileName);
+        if (!fullPath.startsWith(uploadsRoot + path.sep)) {
+          return res.status(400).json({ error: 'Invalid reference upload path.' });
+        }
+        fs.writeFileSync(fullPath, buffer);
+        const asset: MediaAsset = {
+          id: uuidv4(),
+          userId: req.user!.id,
+          projectId: null,
+          fileName: ref.fileName,
+          mimeType: ref.mimeType,
+          sizeBytes: buffer.length,
+          folder: 'creative-references',
+          mediaKind: 'image',
+          storagePath: storageFileName,
+          createdAt: new Date().toISOString(),
+        };
+        db.mediaAssets.unshift(asset);
+        savedRefs.push({
+          assetId: asset.id,
+          fileName: asset.fileName,
+          mimeType: asset.mimeType,
+          roleLabel: ref.roleLabel,
+          storagePath: asset.storagePath,
+        });
+      }
+    }
+
+    const { text, modelUsed } = await generateGeminiCreativeSpec({
       userId: req.user!.id,
-      systemInstruction: `You are the RAHBAR Creative Studio Director for ${parsed.data.modality} (${parsed.data.subType}). Generate a structured production specification, prompt engineering blueprint, or timed script/voiceover cues ready for rendering.`,
+      modality: parsed.data.modality,
+      subType: parsed.data.subType,
+      aspectRatio: parsed.data.aspectRatio,
       prompt: parsed.data.prompt,
-      operation: `creative_blueprint_${parsed.data.modality}`,
+      referenceParts: savedRefs,
     });
 
-    const db = getDb();
     const job = {
       id: uuidv4(),
       userId: req.user!.id,
       modality: parsed.data.modality,
       subType: parsed.data.subType,
+      aspectRatio: parsed.data.aspectRatio,
       prompt: parsed.data.prompt,
       generatedBrief: text,
+      referenceImages: savedRefs.map(({ assetId, fileName, mimeType, roleLabel }) => ({
+        assetId,
+        fileName,
+        mimeType,
+        roleLabel,
+      })),
+      modelUsed,
       status: 'configuration_required' as const,
       providerRequired: providerMap[parsed.data.modality],
       outputUrl: null,
@@ -274,7 +372,7 @@ router.post('/creative', async (req: AuthenticatedRequest, res) => {
     res.status(201).json({ job });
   } catch (err) {
     res.status(500).json({
-      error: err instanceof Error ? err.message : 'Creative blueprint generation failed.',
+      error: err instanceof Error ? err.message : 'Creative studio generation failed.',
     });
   }
 });

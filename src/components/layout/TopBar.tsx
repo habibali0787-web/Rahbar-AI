@@ -2,6 +2,7 @@ import { Bell, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { NavSection } from '../../types/rahbar';
+import { PWAInstallButton } from '../pwa/PWAInstallUI';
 import { NAV_ITEMS } from './Sidebar';
 
 interface TopBarProps {
@@ -18,14 +19,14 @@ export function TopBar({ active, onSelect, onNewChat }: TopBarProps) {
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
   return (
-    <header className="h-14 shrink-0 border-b border-slate-800/80 bg-[#070B14]/95 backdrop-blur-sm px-4 lg:px-6 flex items-center justify-between gap-8">
+    <header className="h-14 shrink-0 border-b border-slate-800/80 bg-[#070B14]/95 backdrop-blur-sm px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
       {/* Zone 1: Brand / Active Workspace Breadcrumb */}
-      <div className="flex items-center gap-2.5 min-w-0">
-        <span className="lg:hidden font-display font-bold text-base text-slate-100 whitespace-nowrap shrink-0">
+      <div className="flex items-center gap-2 min-w-0">
+        <span className="lg:hidden font-display font-bold text-sm sm:text-base text-slate-100 whitespace-nowrap shrink-0">
           RAHBAR AI
         </span>
         <span className="lg:hidden text-slate-600" aria-hidden="true">/</span>
-        <h1 className="font-display font-semibold text-sm lg:text-base text-slate-100 truncate whitespace-nowrap">
+        <h1 className="font-display font-semibold text-xs sm:text-sm lg:text-base text-slate-100 truncate whitespace-nowrap">
           {currentNav?.label || 'Home'}
         </h1>
       </div>
@@ -70,8 +71,10 @@ export function TopBar({ active, onSelect, onNewChat }: TopBarProps) {
         </button>
       </nav>
 
-      {/* Zone 3: Primary action + notification trigger */}
-      <div className="flex items-center gap-3 shrink-0 relative">
+      {/* Zone 3: Primary action + install + notification trigger */}
+      <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 relative">
+        <PWAInstallButton compact />
+
         <button
           type="button"
           onClick={() => setNotifOpen((v) => !v)}
@@ -89,10 +92,11 @@ export function TopBar({ active, onSelect, onNewChat }: TopBarProps) {
         <button
           type="button"
           onClick={onNewChat}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 min-h-[36px] rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0"
         >
           <Plus className="w-3.5 h-3.5" />
-          <span>New Chat</span>
+          <span className="hidden sm:inline">New Chat</span>
+          <span className="sm:hidden">Chat</span>
         </button>
 
         {notifOpen && (

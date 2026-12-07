@@ -1,5 +1,6 @@
 import { ArrowRight, Lock, ShieldCheck } from 'lucide-react';
 import React, { useState } from 'react';
+import { OfflineIndicator, PWAInstallCard } from '../components/pwa/PWAInstallUI';
 import { useAuth } from '../context/AuthContext';
 
 export function AuthView() {
@@ -27,8 +28,13 @@ export function AuthView() {
   };
 
   return (
-    <div className="min-h-screen bg-[#070B14] text-slate-100 flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-2xl border border-slate-800/90 bg-[#0B1222] p-7">
+    <div className="min-h-[100dvh] bg-[#070B14] text-slate-100 flex flex-col">
+      <OfflineIndicator />
+      <div className="flex-1 flex flex-col items-center justify-center p-4 gap-4">
+        <div className="w-full max-w-md">
+          <PWAInstallCard />
+        </div>
+        <div className="w-full max-w-md rounded-2xl border border-slate-800/90 bg-[#0B1222] p-6 sm:p-7">
         <div className="mb-6">
           <div className="text-xs font-medium text-blue-400 mb-2">
             Personal AI Operating System
@@ -93,6 +99,7 @@ export function AuthView() {
           <span>
             Authenticated via signed server-side HTTP-only session cookies. API keys remain isolated on the server.
           </span>
+        </div>
         </div>
       </div>
     </div>

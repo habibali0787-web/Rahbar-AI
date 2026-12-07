@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AuthenticatedImage } from '../components/common/AuthenticatedImage';
 import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
 import { api, fileToBase64, getAuthHeaders, notifyUnauthorized } from '../services/api';
 import {
@@ -55,6 +56,13 @@ export function AiChatView({
   const [streaming, setStreaming] = useState(false);
   const [streamBuffer, setStreamBuffer] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [lastFailedRequest, setLastFailedRequest] = useState<{
+    conversationId: string;
+    messageText: string;
+    regenerateFromMessageId?: string;
+    attachmentIds?: string[];
+    skipSaveUserMessage?: boolean;
+  } | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -150,10 +158,12 @@ export function AiChatView({
       messageText: string;
       regenerateFromMessageId?: string;
       attachmentIds?: string[];
+      skipSaveUserMessage?: boolean;
     }) => {
       setStreaming(true);
       setStreamBuffer('');
       setError(null);
+      setLastFailedRequest(null);
 
       const controller = new AbortController();
       abortRef.current = controller;
@@ -169,6 +179,7 @@ export function AiChatView({
             message: params.messageText,
             modelId: selectedModel,
             regenerateFromMessageId: params.regenerateFromMessageId,
+            skipSaveUserMessage: Boolean(params.skipSaveUserMessage),
             attachmentIds: params.attachmentIds || [],
           }),
         });
@@ -207,6 +218,7 @@ export function AiChatView({
             } else if (event.type === 'error') {
               throw new Error(event.error);
             } else if (event.type === 'done') {
+              setLastFailedRequest(null);
               await openConversation(params.conversationId);
               await loadSidebarData();
             }
@@ -215,6 +227,10 @@ export function AiChatView({
       } catch (err) {
         if ((err as Error).name !== 'AbortError') {
           setError(err instanceof Error ? err.message : 'Streaming failed.');
+          setLastFailedRequest({
+            ...params,
+            skipSaveUserMessage: !params.regenerateFromMessageId,
+          });
         } else {
           await openConversation(params.conversationId);
         }
@@ -568,7 +584,7 @@ export function AiChatView({
   );
 
   return (
-    <div className="h-[calc(100vh-3.5rem)] pb-14 lg:pb-0 flex overflow-hidden relative">
+    <div className="h-[calc(100dvh-3.5rem)] pb-[calc(3.5rem+env(safe-area-inset-bottom))] lg:pb-0 flex overflow-hidden relative">
       {/* Desktop Conversation Sidebar */}
       <aside className="hidden md:flex w-72 shrink-0 flex-col border-r border-slate-800/80 bg-[#090F1D]">
         {renderSidebarContent()}
@@ -689,16 +705,30 @@ export function AiChatView({
                 }`}
               >
                 {msg.attachments.length > 0 && (
-                  <div className="flex flex-wrap gap-2 mb-2">
-                    {msg.attachments.map((att) => (
-                      <span
-                        key={att.id}
-                        className="inline-flex items-center gap-1.5 text-xs text-blue-300 bg-slate-900/80 px-2 py-1 rounded"
-                      >
-                        <FileText className="w-3.5 h-3.5" />
-                        <span>{att.fileName}</span>
-                      </span>
-                    ))}
+                  <div className="flex flex-wrap gap-2 mb-2.5">
+                    {msg.attachments.map((att) =>
+                      att.mimeType.startsWith('image/') && att.fileAssetId ? (
+                        <div
+                          key={att.id}
+                          className="w-36 sm:w-44 rounded-lg overflow-hidden border border-slate-700/70"
+                        >
+                          <AuthenticatedImage
+                            assetId={att.fileAssetId}
+                            alt={att.fileName}
+                            fileName={att.fileName}
+                            aspectClassName="aspect-square"
+                          />
+                        </div>
+                      ) : (
+                        <span
+                          key={att.id}
+                          className="inline-flex items-center gap-1.5 text-xs text-blue-300 bg-slate-900/80 px-2 py-1 rounded"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          <span>{att.fileName}</span>
+                        </span>
+                      )
+                    )}
                   </div>
                 )}
 
@@ -783,8 +813,18 @@ export function AiChatView({
           )}
 
           {error && (
-            <div className="max-w-3xl mx-auto p-3.5 rounded-xl border border-rose-500/30 bg-rose-950/30 text-xs text-rose-300">
-              {error}
+            <div className="max-w-3xl mx-auto p-3.5 rounded-xl border border-rose-500/30 bg-rose-950/30 text-xs text-rose-300 flex flex-wrap items-center justify-between gap-3">
+              <span>{error}</span>
+              {lastFailedRequest && !streaming && (
+                <button
+                  type="button"
+                  onClick={() => sendStreamRequest(lastFailedRequest)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600/80 hover:bg-rose-500 text-white text-xs font-medium whitespace-nowrap"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Retry</span>
+                </button>
+              )}
             </div>
           )}
 

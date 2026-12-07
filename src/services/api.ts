@@ -317,7 +317,15 @@ export const api = {
   createCreativeJob: (payload: {
     modality: 'image' | 'video' | 'audio';
     subType: string;
+    aspectRatio?: '1:1' | '9:16' | '16:9' | '3:4' | '4:3';
     prompt: string;
+    referenceImages?: Array<{
+      assetId?: string;
+      fileName: string;
+      mimeType: string;
+      roleLabel: string;
+      base64Data?: string;
+    }>;
   }) =>
     request<{ job: CreativeJob }>('/api/workspace/creative', {
       method: 'POST',

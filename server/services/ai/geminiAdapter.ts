@@ -43,8 +43,19 @@ function getFallbackModel(modelId: string): string {
     : 'gemini-3.1-flash-lite';
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 export function formatGeminiError(err: unknown): Error {
@@ -125,10 +136,11 @@ export function buildPartsFromAttachments(
   attachments: AttachmentPartInput[] = []
 ): Part[] {
   const parts: Part[] = [];
+  const uploadsRoot = path.resolve(UPLOADS_DIR);
   for (const att of attachments) {
     if (att.storagePath) {
-      const fullPath = path.resolve(UPLOADS_DIR, path.basename(att.storagePath));
-      if (fs.existsSync(fullPath)) {
+      const fullPath = path.resolve(uploadsRoot, path.basename(att.storagePath));
+      if (fullPath.startsWith(uploadsRoot + path.sep) && fs.existsSync(fullPath)) {
         const buffer = fs.readFileSync(fullPath);
         if (
           att.mimeType.startsWith('image/') ||
@@ -266,32 +278,49 @@ export async function streamGeminiChat(params: {
 
   let usedModel = params.modelId;
   try {
-    try {
-      await executeStream(usedModel, enableSearch);
-    } catch (firstErr) {
-      if (!fullText && !params.signal?.aborted) {
-        if (isRateLimitOrTransient(firstErr)) {
-          usedModel = getFallbackModel(usedModel);
-          await sleep(300);
-          try {
-            await executeStream(usedModel, enableSearch);
-          } catch (secondErr) {
-            if (enableSearch) {
-              await sleep(250);
-              await executeStream(usedModel, false);
-            } else {
-              throw secondErr;
-            }
-          }
-        } else if (enableSearch) {
-          // Fallback cleanly if search tool is unsupported for a specific multimodal payload
-          await executeStream(usedModel, false);
-        } else {
-          throw firstErr;
-        }
-      } else {
-        throw firstErr;
+    const fallbackModel = getFallbackModel(params.modelId);
+    const attempts: Array<{ model: string; search: boolean; delayMs: number }> = enableSearch
+      ? [
+          { model: params.modelId, search: true, delayMs: 0 },
+          { model: params.modelId, search: true, delayMs: 700 },
+          { model: fallbackModel, search: true, delayMs: 1400 },
+          { model: fallbackModel, search: false, delayMs: 2000 },
+          { model: params.modelId, search: false, delayMs: 2600 },
+        ]
+      : [
+          { model: params.modelId, search: false, delayMs: 0 },
+          { model: params.modelId, search: false, delayMs: 700 },
+          { model: fallbackModel, search: false, delayMs: 1400 },
+          { model: params.modelId, search: false, delayMs: 2200 },
+        ];
+
+    let lastErr: unknown = null;
+    for (let i = 0; i < attempts.length; i++) {
+      const attempt = attempts[i];
+      if (params.signal?.aborted) break;
+      if (attempt.delayMs > 0) {
+        await sleep(attempt.delayMs, params.signal);
+        if (params.signal?.aborted) break;
       }
+      usedModel = attempt.model;
+      try {
+        await executeStream(attempt.model, attempt.search);
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
+        // Never retry if partial tokens already streamed or user aborted
+        if (fullText || params.signal?.aborted) {
+          throw err;
+        }
+        // If error is non-transient and search is off, stop retrying immediately
+        if (!isRateLimitOrTransient(err) && !attempt.search) {
+          throw err;
+        }
+      }
+    }
+    if (lastErr && !fullText && !params.signal?.aborted) {
+      throw lastErr;
     }
 
     if (!outputTokens) {
@@ -355,27 +384,39 @@ export async function generateGeminiText(params: {
       });
 
     const wantSearch = Boolean(params.useGoogleSearch);
+    const fallbackModel = getFallbackModel(modelId);
+    const attempts: Array<{ model: string; search: boolean; delayMs: number }> = wantSearch
+      ? [
+          { model: modelId, search: true, delayMs: 0 },
+          { model: modelId, search: true, delayMs: 650 },
+          { model: fallbackModel, search: true, delayMs: 1350 },
+          { model: fallbackModel, search: false, delayMs: 2000 },
+        ]
+      : [
+          { model: modelId, search: false, delayMs: 0 },
+          { model: modelId, search: false, delayMs: 650 },
+          { model: fallbackModel, search: false, delayMs: 1350 },
+          { model: modelId, search: false, delayMs: 2100 },
+        ];
+
     let response;
-    try {
-      response = await callModel(usedModel, wantSearch);
-    } catch (firstErr) {
-      if (isRateLimitOrTransient(firstErr)) {
-        usedModel = getFallbackModel(usedModel);
-        await sleep(300);
-        try {
-          response = await callModel(usedModel, wantSearch);
-        } catch (secondErr) {
-          if (wantSearch) {
-            response = await callModel(usedModel, false);
-          } else {
-            throw secondErr;
-          }
+    let lastErr: unknown = null;
+    for (const attempt of attempts) {
+      if (attempt.delayMs > 0) await sleep(attempt.delayMs);
+      usedModel = attempt.model;
+      try {
+        response = await callModel(attempt.model, attempt.search);
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
+        if (!isRateLimitOrTransient(err) && !attempt.search) {
+          throw err;
         }
-      } else if (wantSearch) {
-        response = await callModel(usedModel, false);
-      } else {
-        throw firstErr;
       }
+    }
+    if (!response) {
+      throw lastErr || new Error('Gemini text generation failed.');
     }
 
     const text = response.text || '';
@@ -517,16 +558,30 @@ If all steps use toolName="none" (pure Q&A or explanation without running tools)
         },
       });
 
+    const planAttempts: Array<{ model: string; delayMs: number }> = [
+      { model: modelId, delayMs: 0 },
+      { model: modelId, delayMs: 650 },
+      { model: 'gemini-3.1-flash-lite', delayMs: 1350 },
+      { model: 'gemini-3.1-flash-lite', delayMs: 2100 },
+    ];
     let response;
-    try {
-      response = await callPlan(usedModel);
-    } catch (firstErr) {
-      if (isRateLimitOrTransient(firstErr)) {
-        usedModel = 'gemini-3.1-flash-lite';
-        response = await callPlan(usedModel);
-      } else {
-        throw firstErr;
+    let lastErr: unknown = null;
+    for (const attempt of planAttempts) {
+      if (attempt.delayMs > 0) await sleep(attempt.delayMs);
+      usedModel = attempt.model;
+      try {
+        response = await callPlan(attempt.model);
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
+        if (!isRateLimitOrTransient(err)) {
+          throw err;
+        }
       }
+    }
+    if (!response) {
+      throw lastErr || new Error('Agent planning failed.');
     }
 
     const raw = (response.text || '{}').trim();
@@ -608,27 +663,30 @@ CRITICAL RULES:
         },
       });
 
+    const researchAttempts: Array<{ model: string; search: boolean; delayMs: number }> = [
+      { model: modelId, search: true, delayMs: 0 },
+      { model: modelId, search: true, delayMs: 700 },
+      { model: getFallbackModel(modelId), search: true, delayMs: 1400 },
+      { model: getFallbackModel(modelId), search: false, delayMs: 2100 },
+    ];
     let response;
-    try {
-      response = await callResearch(usedModel, true);
-    } catch (firstErr) {
-      if (isRateLimitOrTransient(firstErr)) {
-        try {
-          usedModel = getFallbackModel(usedModel);
-          await sleep(300);
-          response = await callResearch(usedModel, true);
-        } catch (secondErr) {
-          if (isRateLimitOrTransient(secondErr)) {
-            usedModel = modelId;
-            await sleep(300);
-            response = await callResearch(usedModel, false);
-          } else {
-            throw secondErr;
-          }
+    let lastErr: unknown = null;
+    for (const attempt of researchAttempts) {
+      if (attempt.delayMs > 0) await sleep(attempt.delayMs);
+      usedModel = attempt.model;
+      try {
+        response = await callResearch(attempt.model, attempt.search);
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
+        if (!isRateLimitOrTransient(err) && !attempt.search) {
+          throw err;
         }
-      } else {
-        throw firstErr;
       }
+    }
+    if (!response) {
+      throw lastErr || new Error('Grounded research failed.');
     }
 
     const analysisMarkdown = response.text || 'No research synthesis returned.';
@@ -684,3 +742,126 @@ CRITICAL RULES:
     throw formatGeminiError(err);
   }
 }
+
+export async function generateGeminiCreativeSpec(params: {
+  userId: string;
+  modality: 'image' | 'video' | 'audio';
+  subType: string;
+  aspectRatio: string;
+  prompt: string;
+  referenceParts?: Array<{
+    fileName: string;
+    roleLabel: string;
+    mimeType: string;
+    storagePath: string;
+  }>;
+}): Promise<{ text: string; modelUsed: string; tokensUsed: number; latencyMs: number }> {
+  const ai = createGeminiClient();
+  const primaryModel = 'gemini-4-hydrogen';
+  const startedAt = Date.now();
+  const uploadsRoot = path.resolve(UPLOADS_DIR);
+
+  const parts: Part[] = [];
+  for (const [idx, ref] of (params.referenceParts || []).entries()) {
+    const fullPath = path.resolve(uploadsRoot, path.basename(ref.storagePath));
+    if (fullPath.startsWith(uploadsRoot + path.sep) && fs.existsSync(fullPath)) {
+      const buffer = fs.readFileSync(fullPath);
+      parts.push({
+        text: `Reference Image ${idx + 1} (${ref.roleLabel || ref.fileName}):`,
+      });
+      parts.push({
+        inlineData: {
+          mimeType: ref.mimeType,
+          data: buffer.toString('base64'),
+        },
+      });
+    }
+  }
+
+  parts.push({
+    text: `Target Modality: ${params.modality} (${params.subType})\nTarget Aspect Ratio: ${params.aspectRatio}\nCreative Prompt: ${params.prompt}`,
+  });
+
+  const systemInstruction = `You are the RAHBAR Creative Studio Director for ${params.modality} (${params.subType}).
+If reference images are provided, analyze them carefully (pose, subject features, composition, lighting, color grading, outfit, background) and explain how each reference maps into the ${params.aspectRatio} frame.
+Generate:
+1. Reference Image Analysis (if images were attached)
+2. Refined Production Prompt (optimized for ${params.aspectRatio})
+3. Shot Composition, Lighting & Camera Specification
+4. Actionable Rendering / Export Checklist.`;
+
+  let usedModel = primaryModel;
+  try {
+    const attempts: Array<{ model: string; delayMs: number }> = [
+      { model: primaryModel, delayMs: 0 },
+      { model: primaryModel, delayMs: 650 },
+      { model: 'gemini-3.1-flash-lite', delayMs: 1350 },
+      { model: 'gemini-3.1-flash-lite', delayMs: 2100 },
+    ];
+    let response;
+    let lastErr: unknown = null;
+    for (const attempt of attempts) {
+      if (attempt.delayMs > 0) await sleep(attempt.delayMs);
+      usedModel = attempt.model;
+      try {
+        response = await ai.models.generateContent({
+          model: attempt.model,
+          contents: parts,
+          config: {
+            systemInstruction,
+            thinkingConfig: {
+              thinkingLevel:
+                attempt.model === 'gemini-3.1-flash-lite'
+                  ? ThinkingLevel.MINIMAL
+                  : ThinkingLevel.LOW,
+            },
+          },
+        });
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
+        if (!isRateLimitOrTransient(err)) throw err;
+      }
+    }
+    if (!response) {
+      throw lastErr || new Error('Creative blueprint generation failed.');
+    }
+
+    const text = response.text || '';
+    const inputTokens =
+      response.usageMetadata?.promptTokenCount ?? estimateTokens(params.prompt);
+    const outputTokens =
+      response.usageMetadata?.candidatesTokenCount ?? estimateTokens(text);
+    const latencyMs = Date.now() - startedAt;
+
+    recordUsage({
+      userId: params.userId,
+      modelId: usedModel,
+      operation: `creative_blueprint_${params.modality}`,
+      inputTokens,
+      outputTokens,
+      latencyMs,
+      status: 'success',
+    });
+
+    return {
+      text,
+      modelUsed: usedModel,
+      tokensUsed: inputTokens + outputTokens,
+      latencyMs,
+    };
+  } catch (err) {
+    recordUsage({
+      userId: params.userId,
+      modelId: usedModel,
+      operation: `creative_blueprint_${params.modality}`,
+      inputTokens: estimateTokens(params.prompt),
+      outputTokens: 0,
+      latencyMs: Date.now() - startedAt,
+      status: 'error',
+    });
+    throw formatGeminiError(err);
+  }
+}
+

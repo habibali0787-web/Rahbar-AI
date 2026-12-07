@@ -66,7 +66,7 @@ export function BottomNav({ active, onSelect }: BottomNavProps) {
         </div>
       )}
 
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-14 bg-[#090F1D]/95 backdrop-blur-md border-t border-slate-800/90 flex items-center justify-around px-2">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 min-h-[3.5rem] pb-[env(safe-area-inset-bottom)] bg-[#090F1D]/95 backdrop-blur-md border-t border-slate-800/90 flex items-center justify-around px-2">
         {PRIMARY_MOBILE.map((item) => {
           const Icon = item.Icon;
           const isActive = active === item.id;
@@ -75,7 +75,7 @@ export function BottomNav({ active, onSelect }: BottomNavProps) {
               key={item.id}
               type="button"
               onClick={() => handlePick(item.id)}
-              className={`flex flex-col items-center justify-center min-w-[56px] h-11 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap ${
+              className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] rounded-md text-[11px] font-medium transition-colors whitespace-nowrap ${
                 isActive ? 'text-blue-400' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
@@ -87,7 +87,7 @@ export function BottomNav({ active, onSelect }: BottomNavProps) {
         <button
           type="button"
           onClick={() => setDrawerOpen(true)}
-          className="flex flex-col items-center justify-center min-w-[56px] h-11 rounded-md text-[11px] font-medium text-slate-400 hover:text-slate-200 whitespace-nowrap"
+          className="flex flex-col items-center justify-center min-w-[56px] min-h-[44px] rounded-md text-[11px] font-medium text-slate-400 hover:text-slate-200 whitespace-nowrap"
         >
           <Menu className="w-4 h-4 mb-0.5" />
           <span>More</span>

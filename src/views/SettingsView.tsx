@@ -1,6 +1,7 @@
 import { Download, LogOut, Plus, Save, Trash2 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { StatusLabel } from '../components/common/StatusLabel';
+import { PWAInstallButton } from '../components/pwa/PWAInstallUI';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { MemoryItem } from '../types/rahbar';
@@ -431,24 +432,35 @@ export function SettingsView() {
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-3">
-            <button
-              type="button"
-              onClick={handleExport}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs font-medium text-slate-100"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export Workspace JSON</span>
-            </button>
+          <div className="pt-4 border-t border-slate-800/80 space-y-3">
+            <div>
+              <h3 className="font-display text-sm font-semibold text-slate-100">
+                App Installation &amp; Auto-Updates
+              </h3>
+              <p className="text-xs text-slate-400 mt-1">
+                Install RAHBAR AI on your phone (9:16 standalone) or laptop/PC. New updates sync automatically whenever you launch the app.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <PWAInstallButton />
+              <button
+                type="button"
+                onClick={handleExport}
+                className="inline-flex items-center gap-2 px-4 py-2 min-h-[42px] rounded-lg border border-slate-700 hover:bg-slate-800 text-xs font-medium text-slate-100"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export Workspace JSON</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => signOut()}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-rose-500/40 bg-rose-950/30 hover:bg-rose-950/50 text-xs font-medium text-rose-300"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Sign Out</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => signOut()}
+                className="inline-flex items-center gap-2 px-4 py-2 min-h-[42px] rounded-lg border border-rose-500/40 bg-rose-950/30 hover:bg-rose-950/50 text-xs font-medium text-rose-300"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Sign Out</span>
+              </button>
+            </div>
           </div>
         </section>
       )}

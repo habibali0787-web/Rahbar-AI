@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { BottomNav } from './components/layout/BottomNav';
 import { Sidebar } from './components/layout/Sidebar';
 import { TopBar } from './components/layout/TopBar';
+import { OfflineIndicator } from './components/pwa/PWAInstallUI';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { api } from './services/api';
 import { NavSection } from './types/rahbar';
@@ -33,7 +34,7 @@ function WorkspaceShell() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#070B14] text-slate-300 flex items-center justify-center text-sm">
+      <div className="min-h-[100dvh] bg-[#070B14] text-slate-300 flex items-center justify-center text-sm px-4 text-center">
         Initializing RAHBAR AI Operating System...
       </div>
     );
@@ -75,7 +76,7 @@ function WorkspaceShell() {
   };
 
   return (
-    <div className="min-h-screen bg-[#070B14] text-slate-100 flex">
+    <div className="min-h-[100dvh] bg-[#070B14] text-slate-100 flex">
       <Sidebar
         active={active}
         onSelect={setActive}
@@ -84,13 +85,14 @@ function WorkspaceShell() {
       />
 
       <div className="flex-1 flex flex-col min-w-0">
+        <OfflineIndicator />
         <TopBar
           active={active}
           onSelect={setActive}
           onNewChat={handleNewChat}
         />
 
-        <main className="flex-1 overflow-y-auto pb-16 lg:pb-4">
+        <main className="flex-1 overflow-y-auto pb-[calc(4.25rem+env(safe-area-inset-bottom))] lg:pb-6">
           {active === 'home' && (
             <HomeDashboard
               onNavigate={setActive}
