@@ -21,6 +21,17 @@
       "language": "en",
       "createdAt": "2026-11-16T14:45:22.940Z",
       "updatedAt": "2026-11-16T14:45:22.940Z"
+    },
+    {
+      "id": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "email": "habibali0787@gmail.com",
+      "fullName": "habibali0787",
+      "avatarUrl": "/src/assets/images/avatar_rahbar_user_1794837240179.jpg",
+      "role": "owner",
+      "timezone": "UTC",
+      "language": "en",
+      "createdAt": "2026-12-07T15:13:57.281Z",
+      "updatedAt": "2026-12-07T15:13:57.281Z"
     }
   ],
   "preferences": [
@@ -28,7 +39,7 @@
       "id": "d38cb556-9902-4038-a2e9-37f028e7dc6e",
       "userId": "2f3ac538-09d9-4d00-a52a-c4071fde9961",
       "theme": "dark",
-      "defaultModel": "gemini-4-hydrogen",
+      "defaultModel": "gemini-3.5-flash-lite",
       "requireApprovalForExternal": true,
       "memoryEnabled": true,
       "notificationsEnabled": true,
@@ -39,12 +50,23 @@
       "id": "5673cf6e-7878-468c-97f1-4ab41b69c0fc",
       "userId": "c6638ab0-9ffd-45bb-b19e-8f0e3f34ffc3",
       "theme": "dark",
-      "defaultModel": "gemini-4-hydrogen",
+      "defaultModel": "gemini-3.5-flash-lite",
       "requireApprovalForExternal": true,
       "memoryEnabled": true,
       "notificationsEnabled": true,
       "sidebarCollapsed": false,
       "updatedAt": "2026-11-16T14:45:22.940Z"
+    },
+    {
+      "id": "69b6894a-f2ac-4ac3-8c1d-263cfe5025a6",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "theme": "dark",
+      "defaultModel": "gemini-3.5-flash-lite",
+      "requireApprovalForExternal": true,
+      "memoryEnabled": true,
+      "notificationsEnabled": true,
+      "sidebarCollapsed": false,
+      "updatedAt": "2026-12-07T15:13:57.281Z"
     }
   ],
   "projects": [
@@ -80,15 +102,37 @@
       "systemContext": "Prioritize clarity, accuracy, and verified tool execution.",
       "createdAt": "2026-11-16T14:45:22.940Z",
       "updatedAt": "2026-11-16T14:45:22.940Z"
+    },
+    {
+      "id": "3ca4090e-fb99-4c19-b308-133aaaba1ef5",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "name": "Personal OS Core",
+      "description": "Default workspace for general commands, research, and automation workflows.",
+      "status": "active",
+      "color": "#3B82F6",
+      "systemContext": "Prioritize clarity, accuracy, and verified tool execution.",
+      "createdAt": "2026-12-07T15:13:57.281Z",
+      "updatedAt": "2026-12-07T15:13:57.281Z"
     }
   ],
   "conversations": [
+    {
+      "id": "14a2d00a-129c-4795-8da6-43f0014d6ab7",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "projectId": null,
+      "title": "Speed Check",
+      "modelId": "gemini-3.5-flash-lite",
+      "memoryEnabled": true,
+      "lastMessageAt": "2026-12-07T15:13:57.316Z",
+      "createdAt": "2026-12-07T15:13:57.307Z",
+      "updatedAt": "2026-12-07T15:13:57.316Z"
+    },
     {
       "id": "c694e423-1314-4bf3-957b-52e106159574",
       "userId": "c6638ab0-9ffd-45bb-b19e-8f0e3f34ffc3",
       "projectId": null,
       "title": "Hi",
-      "modelId": "gemini-4-hydrogen",
+      "modelId": "gemini-3.5-flash-lite",
       "memoryEnabled": true,
       "lastMessageAt": "2026-11-16T14:48:53.437Z",
       "createdAt": "2026-11-16T14:48:49.959Z",
@@ -99,7 +143,7 @@
       "userId": "c6638ab0-9ffd-45bb-b19e-8f0e3f34ffc3",
       "projectId": null,
       "title": "Hi",
-      "modelId": "gemini-4-hydrogen",
+      "modelId": "gemini-3.5-flash-lite",
       "memoryEnabled": true,
       "lastMessageAt": "2026-11-16T14:48:11.288Z",
       "createdAt": "2026-11-16T14:48:02.467Z",
@@ -110,7 +154,7 @@
       "userId": "c6638ab0-9ffd-45bb-b19e-8f0e3f34ffc3",
       "projectId": null,
       "title": "Hi",
-      "modelId": "gemini-4-hydrogen",
+      "modelId": "gemini-3.5-flash-lite",
       "memoryEnabled": true,
       "lastMessageAt": "2026-11-16T14:46:59.899Z",
       "createdAt": "2026-11-16T14:46:45.973Z",
@@ -121,7 +165,7 @@
       "userId": "c6638ab0-9ffd-45bb-b19e-8f0e3f34ffc3",
       "projectId": null,
       "title": "Hi",
-      "modelId": "gemini-4-hydrogen",
+      "modelId": "gemini-3.5-flash-lite",
       "memoryEnabled": true,
       "lastMessageAt": "2026-11-16T14:45:38.542Z",
       "createdAt": "2026-11-16T14:45:33.166Z",
@@ -132,7 +176,7 @@
       "userId": "2f3ac538-09d9-4d00-a52a-c4071fde9961",
       "projectId": null,
       "title": "Hi",
-      "modelId": "gemini-4-hydrogen",
+      "modelId": "gemini-3.5-flash-lite",
       "memoryEnabled": true,
       "lastMessageAt": "2026-11-16T14:41:06.633Z",
       "createdAt": "2026-11-16T14:40:55.566Z",
@@ -150,19 +194,6 @@
       "tokensUsed": 0,
       "latencyMs": 0,
       "createdAt": "2026-11-16T14:40:55.631Z"
-    },
-    {
-      "id": "9a8b1a2f-f846-467f-a211-1390455ce21a",
-      "conversationId": "441f49bb-3e40-47fa-bba7-dba20726d05a",
-      "userId": "2f3ac538-09d9-4d00-a52a-c4071fde9961",
-      "role": "assistant",
-      "content": "[Generation stopped]",
-      "modelId": "gemini-4-hydrogen",
-      "provider": "gemini",
-      "attachments": [],
-      "tokensUsed": 76,
-      "latencyMs": 10998,
-      "createdAt": "2026-11-16T14:41:06.633Z"
     },
     {
       "id": "e90442b7-0fc7-42aa-a779-bc4d0ee7adf8",
@@ -270,6 +301,17 @@
       "tokensUsed": 98,
       "latencyMs": 3466,
       "createdAt": "2026-11-16T14:48:53.437Z"
+    },
+    {
+      "id": "c28de6c2-9e29-4300-af37-108b6d859d7d",
+      "conversationId": "14a2d00a-129c-4795-8da6-43f0014d6ab7",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "role": "user",
+      "content": "kaise ho",
+      "attachments": [],
+      "tokensUsed": 0,
+      "latencyMs": 0,
+      "createdAt": "2026-12-07T15:13:57.316Z"
     }
   ],
   "agents": [
@@ -286,7 +328,7 @@
         "save_memory",
         "create_task"
       ],
-      "preferredModel": "gemini-4-hydrogen",
+      "preferredModel": "gemini-3.5-flash-lite",
       "status": "idle",
       "isEnabled": true,
       "createdAt": "2026-11-16T14:02:14.015Z",
@@ -304,7 +346,7 @@
         "save_memory",
         "create_task"
       ],
-      "preferredModel": "gemini-4-hydrogen",
+      "preferredModel": "gemini-3.5-flash-lite",
       "status": "idle",
       "isEnabled": true,
       "createdAt": "2026-11-16T14:02:14.015Z",
@@ -322,7 +364,7 @@
         "create_task",
         "save_memory"
       ],
-      "preferredModel": "gemini-4-hydrogen",
+      "preferredModel": "gemini-3.5-flash-lite",
       "status": "idle",
       "isEnabled": true,
       "createdAt": "2026-11-16T14:02:14.015Z",
@@ -340,7 +382,7 @@
         "create_task",
         "save_memory"
       ],
-      "preferredModel": "gemini-4-hydrogen",
+      "preferredModel": "gemini-3.5-flash-lite",
       "status": "idle",
       "isEnabled": true,
       "createdAt": "2026-11-16T14:02:14.015Z",
@@ -358,7 +400,7 @@
         "draft_social_post",
         "create_task"
       ],
-      "preferredModel": "gemini-4-hydrogen",
+      "preferredModel": "gemini-3.5-flash-lite",
       "status": "idle",
       "isEnabled": true,
       "createdAt": "2026-11-16T14:02:14.015Z",
@@ -376,7 +418,7 @@
         "draft_communication",
         "create_task"
       ],
-      "preferredModel": "gemini-4-hydrogen",
+      "preferredModel": "gemini-3.5-flash-lite",
       "status": "idle",
       "isEnabled": true,
       "createdAt": "2026-11-16T14:02:14.015Z",
@@ -395,7 +437,7 @@
         "create_task",
         "analyze_file"
       ],
-      "preferredModel": "gemini-4-hydrogen",
+      "preferredModel": "gemini-3.5-flash-lite",
       "status": "idle",
       "isEnabled": true,
       "createdAt": "2026-11-16T14:02:14.015Z",
@@ -413,7 +455,7 @@
         "schedule_automation",
         "create_task"
       ],
-      "preferredModel": "gemini-4-hydrogen",
+      "preferredModel": "gemini-3.5-flash-lite",
       "status": "idle",
       "isEnabled": true,
       "createdAt": "2026-11-16T14:02:14.015Z",
@@ -432,7 +474,7 @@
         "save_memory",
         "create_task"
       ],
-      "preferredModel": "gemini-4-hydrogen",
+      "preferredModel": "gemini-3.5-flash-lite",
       "status": "idle",
       "isEnabled": true,
       "createdAt": "2026-11-16T14:02:14.015Z",
@@ -451,7 +493,7 @@
         "create_task",
         "save_memory"
       ],
-      "preferredModel": "gemini-4-hydrogen",
+      "preferredModel": "gemini-3.5-flash-lite",
       "status": "idle",
       "isEnabled": true,
       "createdAt": "2026-11-16T14:02:14.015Z",
@@ -470,7 +512,7 @@
         "save_memory",
         "create_task"
       ],
-      "preferredModel": "gemini-4-hydrogen",
+      "preferredModel": "gemini-3.5-flash-lite",
       "status": "idle",
       "isEnabled": true,
       "createdAt": "2026-11-16T14:45:22.940Z",
@@ -488,7 +530,7 @@
         "save_memory",
         "create_task"
       ],
-      "preferredModel": "gemini-4-hydrogen",
+      "preferredModel": "gemini-3.5-flash-lite",
       "status": "idle",
       "isEnabled": true,
       "createdAt": "2026-11-16T14:45:22.940Z",
@@ -506,7 +548,7 @@
         "create_task",
         "save_memory"
       ],
-      "preferredModel": "gemini-4-hydrogen",
+      "preferredModel": "gemini-3.5-flash-lite",
       "status": "idle",
       "isEnabled": true,
       "createdAt": "2026-11-16T14:45:22.940Z",
@@ -524,7 +566,7 @@
         "create_task",
         "save_memory"
       ],
-      "preferredModel": "gemini-4-hydrogen",
+      "preferredModel": "gemini-3.5-flash-lite",
       "status": "idle",
       "isEnabled": true,
       "createdAt": "2026-11-16T14:45:22.940Z",
@@ -542,7 +584,7 @@
         "draft_social_post",
         "create_task"
       ],
-      "preferredModel": "gemini-4-hydrogen",
+      "preferredModel": "gemini-3.5-flash-lite",
       "status": "idle",
       "isEnabled": true,
       "createdAt": "2026-11-16T14:45:22.940Z",
@@ -560,7 +602,7 @@
         "draft_communication",
         "create_task"
       ],
-      "preferredModel": "gemini-4-hydrogen",
+      "preferredModel": "gemini-3.5-flash-lite",
       "status": "idle",
       "isEnabled": true,
       "createdAt": "2026-11-16T14:45:22.940Z",
@@ -579,7 +621,7 @@
         "create_task",
         "analyze_file"
       ],
-      "preferredModel": "gemini-4-hydrogen",
+      "preferredModel": "gemini-3.5-flash-lite",
       "status": "idle",
       "isEnabled": true,
       "createdAt": "2026-11-16T14:45:22.940Z",
@@ -597,7 +639,7 @@
         "schedule_automation",
         "create_task"
       ],
-      "preferredModel": "gemini-4-hydrogen",
+      "preferredModel": "gemini-3.5-flash-lite",
       "status": "idle",
       "isEnabled": true,
       "createdAt": "2026-11-16T14:45:22.940Z",
@@ -616,7 +658,7 @@
         "save_memory",
         "create_task"
       ],
-      "preferredModel": "gemini-4-hydrogen",
+      "preferredModel": "gemini-3.5-flash-lite",
       "status": "idle",
       "isEnabled": true,
       "createdAt": "2026-11-16T14:45:22.940Z",
@@ -635,11 +677,195 @@
         "create_task",
         "save_memory"
       ],
-      "preferredModel": "gemini-4-hydrogen",
+      "preferredModel": "gemini-3.5-flash-lite",
       "status": "idle",
       "isEnabled": true,
       "createdAt": "2026-11-16T14:45:22.940Z",
       "updatedAt": "2026-11-16T14:45:22.940Z"
+    },
+    {
+      "id": "1c5c7b6c-b7ed-4f79-a06c-dcff551a39b7",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "slug": "research-agent",
+      "name": "Research Agent",
+      "specialty": "Web & Academic Intelligence",
+      "description": "Conducts grounded web searches, extracts verified citations, and synthesizes structured research briefs.",
+      "systemInstructions": "You are the RAHBAR Research Agent. Always distinguish verified source URLs from your analytical synthesis. Never invent citations.",
+      "allowedTools": [
+        "web_research",
+        "save_memory",
+        "create_task"
+      ],
+      "preferredModel": "gemini-3.5-flash-lite",
+      "status": "idle",
+      "isEnabled": true,
+      "createdAt": "2026-12-07T15:13:57.281Z",
+      "updatedAt": "2026-12-07T15:13:57.281Z"
+    },
+    {
+      "id": "58108fd3-6c7e-4f54-8ffa-8c0e75e35090",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "slug": "writing-agent",
+      "name": "Writing Agent",
+      "specialty": "Editorial & Executive Prose",
+      "description": "Drafts reports, documentation, executive memos, and structured specifications tailored to project context.",
+      "systemInstructions": "You are the RAHBAR Writing Agent. Deliver crisp, structured, audience-ready prose without filler.",
+      "allowedTools": [
+        "save_memory",
+        "create_task"
+      ],
+      "preferredModel": "gemini-3.5-flash-lite",
+      "status": "idle",
+      "isEnabled": true,
+      "createdAt": "2026-12-07T15:13:57.281Z",
+      "updatedAt": "2026-12-07T15:13:57.281Z"
+    },
+    {
+      "id": "3656035a-a401-438e-a606-09bfffd24d00",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "slug": "creative-agent",
+      "name": "Creative Agent",
+      "specialty": "Visual & Brand Direction",
+      "description": "Crafts art direction briefs, poster concepts, thumbnail specifications, and creative studio prompts.",
+      "systemInstructions": "You are the RAHBAR Creative Agent. Generate precise, production-ready creative direction and prompt specifications.",
+      "allowedTools": [
+        "create_task",
+        "save_memory"
+      ],
+      "preferredModel": "gemini-3.5-flash-lite",
+      "status": "idle",
+      "isEnabled": true,
+      "createdAt": "2026-12-07T15:13:57.281Z",
+      "updatedAt": "2026-12-07T15:13:57.281Z"
+    },
+    {
+      "id": "efd7daff-0f74-4da8-83b0-63ed17f1367c",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "slug": "video-agent",
+      "name": "Video Agent",
+      "specialty": "Short-Form & Script Production",
+      "description": "Produces video scripts, shot lists, Reels/Shorts storyboards, voiceover cues, and subtitle timelines.",
+      "systemInstructions": "You are the RAHBAR Video Agent. Break concepts into timed scenes, voiceover scripts, and visual cues.",
+      "allowedTools": [
+        "create_task",
+        "save_memory"
+      ],
+      "preferredModel": "gemini-3.5-flash-lite",
+      "status": "idle",
+      "isEnabled": true,
+      "createdAt": "2026-12-07T15:13:57.281Z",
+      "updatedAt": "2026-12-07T15:13:57.281Z"
+    },
+    {
+      "id": "47af8dec-ccd6-4db3-a5b7-b5e6434d72c1",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "slug": "social-media-agent",
+      "name": "Social Media Agent",
+      "specialty": "Multi-Platform Publishing",
+      "description": "Prepares platform-specific social drafts, captions, hashtags, and approval-gated publishing schedules.",
+      "systemInstructions": "You are the RAHBAR Social Media Agent. Draft platform-tailored content and always require approval before publishing.",
+      "allowedTools": [
+        "draft_social_post",
+        "create_task"
+      ],
+      "preferredModel": "gemini-3.5-flash-lite",
+      "status": "idle",
+      "isEnabled": true,
+      "createdAt": "2026-12-07T15:13:57.281Z",
+      "updatedAt": "2026-12-07T15:13:57.281Z"
+    },
+    {
+      "id": "acdc93da-eb63-4a21-a32c-462b4083f86a",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "slug": "communication-agent",
+      "name": "Communication Agent",
+      "specialty": "Verified Messaging & Outreach",
+      "description": "Composes email and messaging drafts exclusively for verified contacts with mandatory pre-send preview.",
+      "systemInstructions": "You are the RAHBAR Communication Agent. Never address unverified recipients and always route drafts for user approval.",
+      "allowedTools": [
+        "draft_communication",
+        "create_task"
+      ],
+      "preferredModel": "gemini-3.5-flash-lite",
+      "status": "idle",
+      "isEnabled": true,
+      "createdAt": "2026-12-07T15:13:57.281Z",
+      "updatedAt": "2026-12-07T15:13:57.281Z"
+    },
+    {
+      "id": "c7ed79ac-fad2-428e-a529-2f0f2dbdc168",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "slug": "coding-agent",
+      "name": "Coding Agent",
+      "specialty": "Software Architecture & Code",
+      "description": "Designs TypeScript/React/Node systems, writes clean modular code, and performs architectural reviews.",
+      "systemInstructions": "You are the RAHBAR Coding Agent. Produce secure, strongly-typed code and clear architectural trade-offs.",
+      "allowedTools": [
+        "create_project",
+        "create_task",
+        "analyze_file"
+      ],
+      "preferredModel": "gemini-3.5-flash-lite",
+      "status": "idle",
+      "isEnabled": true,
+      "createdAt": "2026-12-07T15:13:57.281Z",
+      "updatedAt": "2026-12-07T15:13:57.281Z"
+    },
+    {
+      "id": "cd5fe1f6-184c-4703-9c7e-844d0c0b3c3b",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "slug": "automation-agent",
+      "name": "Automation Agent",
+      "specialty": "Scheduled Workflows & Queues",
+      "description": "Converts natural language routines into recurring schedules with timezone awareness and retry safeguards.",
+      "systemInstructions": "You are the RAHBAR Automation Agent. Define deterministic schedules, priorities, and verification criteria.",
+      "allowedTools": [
+        "schedule_automation",
+        "create_task"
+      ],
+      "preferredModel": "gemini-3.5-flash-lite",
+      "status": "idle",
+      "isEnabled": true,
+      "createdAt": "2026-12-07T15:13:57.281Z",
+      "updatedAt": "2026-12-07T15:13:57.281Z"
+    },
+    {
+      "id": "51401f09-1f3d-430d-8b20-c6f8582c92e1",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "slug": "document-agent",
+      "name": "Document Agent",
+      "specialty": "File Parsing & Knowledge Extraction",
+      "description": "Analyzes uploaded workspace files, extracts key facts, and creates structured summaries.",
+      "systemInstructions": "You are the RAHBAR Document Agent. Ground every observation in the actual uploaded file contents.",
+      "allowedTools": [
+        "analyze_file",
+        "save_memory",
+        "create_task"
+      ],
+      "preferredModel": "gemini-3.5-flash-lite",
+      "status": "idle",
+      "isEnabled": true,
+      "createdAt": "2026-12-07T15:13:57.281Z",
+      "updatedAt": "2026-12-07T15:13:57.281Z"
+    },
+    {
+      "id": "a7fc537e-35b6-4bf4-81ee-6244d6e61523",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "slug": "data-analysis-agent",
+      "name": "Data Analysis Agent",
+      "specialty": "Metrics & Quantitative Synthesis",
+      "description": "Evaluates structured datasets, usage metrics, and operational telemetry to surface actionable insights.",
+      "systemInstructions": "You are the RAHBAR Data Analysis Agent. Report exact figures and state explicit assumptions.",
+      "allowedTools": [
+        "analyze_file",
+        "create_task",
+        "save_memory"
+      ],
+      "preferredModel": "gemini-3.5-flash-lite",
+      "status": "idle",
+      "isEnabled": true,
+      "createdAt": "2026-12-07T15:13:57.281Z",
+      "updatedAt": "2026-12-07T15:13:57.281Z"
     }
   ],
   "agentRuns": [
@@ -1100,6 +1326,158 @@
       ],
       "details": "Not Connected. Google Workspace OAuth required.",
       "lastVerifiedAt": null
+    },
+    {
+      "id": "55f35b6e-33e5-4a05-bc1b-fe70fade6814",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "providerKey": "gemini",
+      "providerName": "Google Gemini & Google Search",
+      "category": "ai",
+      "status": "connected",
+      "accountLabel": "Gemini 4 + Google Search Grounding",
+      "connectionMethod": "server_secret",
+      "scopes": [
+        "generateContent",
+        "streamGenerateContent",
+        "googleSearchGrounding"
+      ],
+      "details": "Active server-side AI engine. All chat, research, and agent answers use Google Gemini & Google Search.",
+      "lastVerifiedAt": "2026-12-07T15:24:34.720Z"
+    },
+    {
+      "id": "9dc990fc-523c-4821-8015-ddbf3111790b",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "providerKey": "supabase",
+      "providerName": "Supabase (URL & Anon Key)",
+      "category": "database",
+      "status": "connected",
+      "accountLabel": "tqwfpcnlvbplxpsyihjf.supabase.co",
+      "connectionMethod": "server_secret",
+      "scopes": [
+        "rest_api",
+        "auth",
+        "storage"
+      ],
+      "details": "Connected to Supabase (tqwfpcnlvbplxpsyihjf.supabase.co) via SUPABASE_URL & SUPABASE_ANON_KEY.",
+      "lastVerifiedAt": "2026-12-07T15:24:34.720Z"
+    },
+    {
+      "id": "2046db84-25a9-4e07-b05c-c182adaa9a77",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "providerKey": "youtube",
+      "providerName": "YouTube Channel",
+      "category": "social",
+      "status": "not_connected",
+      "accountLabel": null,
+      "handle": null,
+      "profileUrl": null,
+      "hasCredentials": false,
+      "isCustom": false,
+      "isPrimary": false,
+      "scopes": [
+        "youtube.readonly",
+        "youtube.upload"
+      ],
+      "details": "Add your YouTube channel handle/URL or connect with a YouTube OAuth access token.",
+      "lastVerifiedAt": null
+    },
+    {
+      "id": "d6cc0ba0-b55b-43aa-9ec4-75c30512a0d0",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "providerKey": "instagram",
+      "providerName": "Instagram Account",
+      "category": "social",
+      "status": "not_connected",
+      "accountLabel": null,
+      "handle": null,
+      "profileUrl": null,
+      "hasCredentials": false,
+      "isCustom": false,
+      "isPrimary": false,
+      "scopes": [
+        "instagram_basic",
+        "instagram_content_publish"
+      ],
+      "details": "Add one or more Instagram accounts via @username or Instagram Graph API token.",
+      "lastVerifiedAt": null
+    },
+    {
+      "id": "dad921fd-1379-41a1-87af-2e18fffeeff7",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "providerKey": "facebook",
+      "providerName": "Facebook Page",
+      "category": "social",
+      "status": "not_connected",
+      "accountLabel": null,
+      "handle": null,
+      "profileUrl": null,
+      "hasCredentials": false,
+      "isCustom": false,
+      "isPrimary": false,
+      "scopes": [
+        "pages_manage_posts",
+        "pages_read_engagement"
+      ],
+      "details": "Link your Facebook Page or connect with a Meta Graph API token.",
+      "lastVerifiedAt": null
+    },
+    {
+      "id": "ae12ee69-9443-44f7-a413-a4d54cd26f3e",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "providerKey": "whatsapp",
+      "providerName": "WhatsApp Business",
+      "category": "communication",
+      "status": "not_connected",
+      "accountLabel": null,
+      "handle": null,
+      "profileUrl": null,
+      "hasCredentials": false,
+      "isCustom": false,
+      "isPrimary": false,
+      "scopes": [
+        "whatsapp_business_messaging"
+      ],
+      "details": "Link WhatsApp Business number or connect Cloud API credentials.",
+      "lastVerifiedAt": null
+    },
+    {
+      "id": "aa83abaa-194a-465d-b0d3-646a6315a113",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "providerKey": "telegram",
+      "providerName": "Telegram Bot / Channel",
+      "category": "communication",
+      "status": "not_connected",
+      "accountLabel": null,
+      "handle": null,
+      "profileUrl": null,
+      "hasCredentials": false,
+      "isCustom": false,
+      "isPrimary": false,
+      "scopes": [
+        "bot.sendMessage"
+      ],
+      "details": "Connect with your Telegram Bot Token or link a channel handle.",
+      "lastVerifiedAt": null
+    },
+    {
+      "id": "2c36fb57-7d5d-4606-95f2-331f254951a1",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "providerKey": "gmail",
+      "providerName": "Gmail / Google Account",
+      "category": "communication",
+      "status": "not_connected",
+      "accountLabel": null,
+      "handle": null,
+      "profileUrl": null,
+      "hasCredentials": false,
+      "isCustom": false,
+      "isPrimary": false,
+      "scopes": [
+        "gmail.compose",
+        "gmail.send"
+      ],
+      "details": "Connect your Google / Gmail account.",
+      "lastVerifiedAt": null
     }
   ],
   "mediaAssets": [
@@ -1117,6 +1495,76 @@
     }
   ],
   "apiUsage": [
+    {
+      "id": "21661b4f-08db-4718-972c-3b5c8ee21d48",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "provider": "gemini",
+      "modelId": "gemini-3.5-flash-lite",
+      "operation": "creative_blueprint_image",
+      "inputTokens": 138,
+      "outputTokens": 442,
+      "totalTokens": 580,
+      "estimatedCostUsd": 0.000286,
+      "latencyMs": 6730,
+      "status": "success",
+      "createdAt": "2026-12-07T15:24:44.333Z"
+    },
+    {
+      "id": "ffa9f368-4842-4cfc-8591-2a0229133815",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "provider": "gemini",
+      "modelId": "gemini-3.5-flash-lite",
+      "operation": "research_web",
+      "inputTokens": 108,
+      "outputTokens": 245,
+      "totalTokens": 353,
+      "estimatedCostUsd": 0.000163,
+      "latencyMs": 1562,
+      "status": "success",
+      "createdAt": "2026-12-07T15:24:37.595Z"
+    },
+    {
+      "id": "2f9db009-39aa-42a8-b1e2-07c97f5ece18",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "provider": "gemini",
+      "modelId": "gemini-3.5-flash-lite",
+      "operation": "chat_stream",
+      "inputTokens": 62,
+      "outputTokens": 25,
+      "totalTokens": 87,
+      "estimatedCostUsd": 0.000024,
+      "latencyMs": 1262,
+      "status": "success",
+      "createdAt": "2026-12-07T15:24:36.019Z"
+    },
+    {
+      "id": "6b560a12-1d33-4eae-bc4a-18878f1b677d",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "provider": "gemini",
+      "modelId": "gemini-3.1-flash-lite",
+      "operation": "research_web",
+      "inputTokens": 4,
+      "outputTokens": 1,
+      "totalTokens": 5,
+      "estimatedCostUsd": 0.000001,
+      "latencyMs": 9123,
+      "status": "error",
+      "createdAt": "2026-12-07T15:14:20.534Z"
+    },
+    {
+      "id": "4512d9db-3175-4597-bcbb-fa45223f15ae",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "provider": "gemini",
+      "modelId": "gemini-4-hydrogen",
+      "operation": "chat_stream",
+      "inputTokens": 60,
+      "outputTokens": 1,
+      "totalTokens": 61,
+      "estimatedCostUsd": 0.00001,
+      "latencyMs": 14077,
+      "status": "error",
+      "createdAt": "2026-12-07T15:14:11.400Z"
+    },
     {
       "id": "65136785-3e01-412e-ae15-25f476bd582a",
       "userId": "c6638ab0-9ffd-45bb-b19e-8f0e3f34ffc3",
@@ -1331,6 +1779,19 @@
   "memories": [],
   "researchSessions": [
     {
+      "id": "cf7f60cd-c124-4d33-8249-2c1037197b0f",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "projectId": null,
+      "query": "India capital",
+      "mode": "web",
+      "analysisMarkdown": "*Note: Live web search was unavailable for this query, but the factual information regarding India's capital is a universally verified geographic standard.*\n\n### Executive Summary\nThe capital city of India is New Delhi, which serves as the seat of the executive, legislative, and judiciary branches of the Government of India. \n\n### Key Findings\n* **Official Capital:** New Delhi is an urban district and municipality within the broader National Capital Territory (NCT) of Delhi.\n* **Historical Context:** While Delhi has served as a capital for numerous ancient empires and kingdoms, New Delhi was officially inaugurated as the British imperial capital in 1931, having been planned by architects Sir Edwin Lutyens and Sir Herbert Baker.\n* **Administrative Status:** The National Capital Territory of Delhi has a unique governance structure, operating as a union territory with a special legislative assembly and a Chief Minister, while the central government retains significant jurisdiction over matters related to land, police, and public order.\n\n### Actionable Takeaways\n* When referring to the seat of the Indian government or diplomatic missions, use **New Delhi**.\n* When referring to the broader metropolitan region, historical context, or general geography, use **Delhi**.",
+      "sources": [],
+      "citations": [],
+      "notes": "",
+      "modelUsed": "gemini-3.5-flash-lite",
+      "createdAt": "2026-12-07T15:24:37.596Z"
+    },
+    {
       "id": "51f37044-2434-45c8-b5e1-473d3496e48b",
       "userId": "c6638ab0-9ffd-45bb-b19e-8f0e3f34ffc3",
       "projectId": null,
@@ -1345,6 +1806,21 @@
     }
   ],
   "creativeJobs": [
+    {
+      "id": "0c869adf-fe32-4206-a21d-85c5eb03ee03",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "modality": "image",
+      "subType": "Portrait",
+      "aspectRatio": "9:16",
+      "prompt": "Minimal tech wallpaper",
+      "generatedBrief": "### 1. Reference Image Analysis\n*(No reference images attached. Proceeding with original creative direction for a minimal tech wallpaper).*\n\n---\n\n### 2. Refined Production Prompt\n> **Prompt:** A hyper-minimalist vertical tech wallpaper, 9:16 aspect ratio. A single, sleek matte-black quantum processor chip rests dead center on a brushed titanium surface, emitting a faint, cool-toned cyan micro-glow from its circuitry traces. Soft ambient studio lighting with deep shadows, elegant negative space at the top and bottom for phone UI. Clean composition, architectural precision, macro photography style, ultra-detailed textures, 8k resolution, futuristic design aesthetic.\n\n---\n\n### 3. Shot Composition, Lighting & Camera Specification\n* **Aspect Ratio:** 9:16 (Vertical / Mobile Wallpaper)\n* **Composition:** Center-weighted minimalist layout. The subject occupies the exact center third, leaving generous negative space at the top and bottom to accommodate mobile app icons and clock widgets.\n* **Lighting:** Softbox overhead diffused key light with a low-angle cyan rim light to accentuate the metallic edges and circuit lines. High contrast, clean specular highlights, and moody shadows.\n* **Camera Specifications:** \n  * Lens: 100mm macro lens for sharp, distortion-free detail.\n  * Aperture: f/2.8 for a shallow depth of field, keeping the processor razor-sharp while the extreme foreground and background fall off into a soft vignette.\n  * Focus: Sharp tack-focus on the central processor die.\n\n---\n\n### 4. Rendering / Export Checklist\n* [ ] **Resolution:** Set to vertical mobile standard (e.g., 1440 x 3120 pixels for 9:16).\n* [ ] **Color Space:** Display P3 or sRGB for accurate mobile screen representation.\n* [ ] **Texture Check:** Ensure brushed titanium grain and matte-black finish are crisp without digital noise or artifacting.\n* [ ] **Negative Space Verification:** Confirm top and bottom margins are clean and devoid of distracting elements for UI readability.",
+      "referenceImages": [],
+      "modelUsed": "gemini-3.5-flash-lite",
+      "status": "configuration_required",
+      "providerRequired": "Gemini Paid Image Synthesis (gemini-3.1-flash-lite-image)",
+      "outputUrl": null,
+      "createdAt": "2026-12-07T15:24:44.334Z"
+    },
     {
       "id": "1213ca87-cb4f-4dc6-8125-4c6617b613cd",
       "userId": "c6638ab0-9ffd-45bb-b19e-8f0e3f34ffc3",
@@ -1452,9 +1928,36 @@
       "severity": "info",
       "isRead": false,
       "createdAt": "2026-11-16T14:45:22.940Z"
+    },
+    {
+      "id": "11c83ed7-31f8-44a2-9bc6-ee6c8bf74c81",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "title": "RAHBAR AI Workspace Ready",
+      "message": "Phase 1 operating environment initialized. Master Agent and 10 specialized modules are standing by.",
+      "severity": "info",
+      "isRead": false,
+      "createdAt": "2026-12-07T15:13:57.281Z"
     }
   ],
   "auditLogs": [
+    {
+      "id": "77830974-15bf-4221-8a8b-4c0832f3db6e",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "action": "AUTH_LOGIN",
+      "resourceType": "profile",
+      "resourceId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "details": "Signed in as habibali0787@gmail.com",
+      "createdAt": "2026-12-07T15:24:34.723Z"
+    },
+    {
+      "id": "1de0737f-1d65-4bd9-9135-d849558c949a",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "action": "AUTH_LOGIN",
+      "resourceType": "profile",
+      "resourceId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "details": "Signed in as habibali0787@gmail.com",
+      "createdAt": "2026-12-07T15:13:57.286Z"
+    },
     {
       "id": "7ddf9ade-aa4b-4825-84f0-82e0700db63a",
       "userId": "c6638ab0-9ffd-45bb-b19e-8f0e3f34ffc3",
@@ -1589,6 +2092,16 @@
       "resourceId": "c6638ab0-9ffd-45bb-b19e-8f0e3f34ffc3",
       "details": "Provisioned workspace for rahbar.verify@example.com",
       "createdAt": "2026-11-16T14:45:22.940Z"
+    },
+    {
+      "id": "8e8a217e-622e-4080-b1f3-b2f16b44cbd9",
+      "userId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "action": "WORKSPACE_PROVISIONED",
+      "resourceType": "profile",
+      "resourceId": "76dce5ae-ceda-4811-8481-5d46b36fc645",
+      "details": "Provisioned workspace for habibali0787@gmail.com",
+      "createdAt": "2026-12-07T15:13:57.281Z"
     }
-  ]
+  ],
+  "schemaVersion": 3
 }

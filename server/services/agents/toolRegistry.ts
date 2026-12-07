@@ -4,6 +4,16 @@ import { v4 as uuidv4 } from 'uuid';
 import { z } from 'zod';
 import { runGroundedResearch } from '../ai/geminiAdapter.ts';
 import { getDb, recordAuditLog, saveDb, UPLOADS_DIR } from '../database.ts';
+import {
+  mapCommDraftRow,
+  mapMemoryRow,
+  mapProjectRow,
+  mapResearchRow,
+  mapScheduleRow,
+  mapSocialDraftRow,
+  mapTaskRow,
+  queueSupabaseUpsert,
+} from '../supabaseSync.ts';
 
 export interface ToolExecutionOutcome {
   success: boolean;
@@ -130,6 +140,7 @@ export const TOOL_REGISTRY: Record<string, AllowlistedTool> = {
       };
       db.projects.unshift(project);
       saveDb();
+      queueSupabaseUpsert('projects', userId, mapProjectRow(project));
 
       // Verify persistence
       const verified = db.projects.some((p) => p.id === project.id && p.userId === userId);
@@ -179,6 +190,7 @@ export const TOOL_REGISTRY: Record<string, AllowlistedTool> = {
       };
       db.tasks.unshift(task);
       saveDb();
+      queueSupabaseUpsert('tasks', userId, mapTaskRow(task));
       const verified = db.tasks.some((t) => t.id === task.id && t.userId === userId);
       recordAuditLog(userId, 'TOOL_CREATE_TASK', 'task', task.id, task.title);
       return {
@@ -227,6 +239,7 @@ export const TOOL_REGISTRY: Record<string, AllowlistedTool> = {
       };
       db.scheduledTasks.unshift(scheduled);
       saveDb();
+      queueSupabaseUpsert('scheduled_tasks', userId, mapScheduleRow(scheduled));
       const verified = db.scheduledTasks.some((s) => s.id === scheduled.id);
       recordAuditLog(
         userId,
@@ -280,6 +293,7 @@ export const TOOL_REGISTRY: Record<string, AllowlistedTool> = {
         };
         db.researchSessions.unshift(session);
         saveDb();
+        queueSupabaseUpsert('research_sessions', userId, mapResearchRow(session));
         const verified = db.researchSessions.some((r) => r.id === session.id);
         recordAuditLog(userId, 'TOOL_WEB_RESEARCH', 'research', session.id, session.query);
         return {
@@ -326,6 +340,7 @@ export const TOOL_REGISTRY: Record<string, AllowlistedTool> = {
       };
       db.memories.unshift(item);
       saveDb();
+      queueSupabaseUpsert('memories', userId, mapMemoryRow(item));
       const verified = db.memories.some((m) => m.id === item.id);
       return {
         success: verified,
@@ -364,6 +379,7 @@ export const TOOL_REGISTRY: Record<string, AllowlistedTool> = {
       };
       db.socialDrafts.unshift(draft);
       saveDb();
+      queueSupabaseUpsert('social_drafts', userId, mapSocialDraftRow(draft));
       const verified = db.socialDrafts.some((d) => d.id === draft.id);
       recordAuditLog(
         userId,
@@ -428,6 +444,7 @@ export const TOOL_REGISTRY: Record<string, AllowlistedTool> = {
       };
       db.communicationDrafts.unshift(draft);
       saveDb();
+      queueSupabaseUpsert('communication_drafts', userId, mapCommDraftRow(draft));
       const verified = db.communicationDrafts.some((d) => d.id === draft.id);
       return {
         success: verified,

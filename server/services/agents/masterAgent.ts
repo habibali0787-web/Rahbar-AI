@@ -6,9 +6,20 @@ import {
   TaskPriority,
   ToolCallRecord,
 } from '../../../src/types/rahbar.ts';
-import { generateGeminiText, planWithGemini } from '../ai/geminiAdapter.ts';
+import {
+  generateGeminiText,
+  planWithGemini,
+  shouldUseGoogleSearch,
+} from '../ai/geminiAdapter.ts';
 import { resolveConfiguredModel } from '../ai/modelRouter.ts';
 import { getDb, pushNotification, recordAuditLog, saveDb } from '../database.ts';
+import {
+  mapAgentRow,
+  mapAgentRunRow,
+  mapApprovalRow,
+  mapTaskRow,
+  queueSupabaseUpsert,
+} from '../supabaseSync.ts';
 import { TOOL_REGISTRY } from './toolRegistry.ts';
 
 function safeParseToolArgs(jsonStr: string): Record<string, unknown> {
@@ -54,6 +65,7 @@ export async function orchestrateCommand(params: {
   };
   db.tasks.unshift(task);
   saveDb();
+  queueSupabaseUpsert('tasks', params.userId, mapTaskRow(task));
 
   const userAgents = db.agents.filter((a) => a.userId === params.userId && a.isEnabled);
   const userProjects = db.projects.filter((p) => p.userId === params.userId);
@@ -130,7 +142,7 @@ export async function orchestrateCommand(params: {
       task.requiresApproval = true;
       task.updatedAt = new Date().toISOString();
 
-      db.taskApprovals.unshift({
+      const approval = {
         id: uuidv4(),
         userId: params.userId,
         taskId: task.id,
@@ -139,10 +151,11 @@ export async function orchestrateCommand(params: {
         payload: {
           steps: plan.steps,
         },
-        decision: 'pending',
+        decision: 'pending' as const,
         decidedAt: null,
         createdAt: new Date().toISOString(),
-      });
+      };
+      db.taskApprovals.unshift(approval);
 
       const run: AgentRun = {
         id: uuidv4(),
@@ -162,6 +175,9 @@ export async function orchestrateCommand(params: {
       };
       db.agentRuns.unshift(run);
       saveDb();
+      queueSupabaseUpsert('tasks', params.userId, mapTaskRow(task));
+      queueSupabaseUpsert('task_approvals', params.userId, mapApprovalRow(approval));
+      queueSupabaseUpsert('agent_runs', params.userId, mapAgentRunRow(run));
 
       pushNotification(
         params.userId,
@@ -242,18 +258,22 @@ export async function orchestrateCommand(params: {
     let finalSummaryText = '';
 
     if (toolCalls.length === 0 && !anyFailed && plan.directAnswer?.trim()) {
-      const synthesis = await generateGeminiText({
-        userId: params.userId,
-        modelId: targetAgent?.preferredModel || selectedModel.id,
-        systemInstruction:
-          targetAgent?.systemInstructions ||
-          'You are the RAHBAR AI Master Agent powered by Google Gemini and Google Search. Answer accurately using verified Google Search results when helpful.',
-        prompt: params.instruction,
-        operation: 'agent_google_grounded_answer',
-        useGoogleSearch: true,
-      });
-      totalTokens += synthesis.tokensUsed;
-      finalSummaryText = synthesis.text || plan.directAnswer.trim();
+      if (shouldUseGoogleSearch(params.instruction)) {
+        const synthesis = await generateGeminiText({
+          userId: params.userId,
+          modelId: 'gemini-3.5-flash-lite',
+          systemInstruction:
+            targetAgent?.systemInstructions ||
+            'You are the RAHBAR AI Master Agent powered by Google Gemini and Google Search. Answer accurately using verified Google Search results.',
+          prompt: params.instruction,
+          operation: 'agent_google_grounded_answer',
+          useGoogleSearch: true,
+        });
+        totalTokens += synthesis.tokensUsed;
+        finalSummaryText = synthesis.text || plan.directAnswer.trim();
+      } else {
+        finalSummaryText = plan.directAnswer.trim();
+      }
     } else {
       const synthesis = await generateGeminiText({
         userId: params.userId,
@@ -295,6 +315,11 @@ export async function orchestrateCommand(params: {
     };
     db.agentRuns.unshift(run);
     saveDb();
+    queueSupabaseUpsert('tasks', params.userId, mapTaskRow(task));
+    queueSupabaseUpsert('agent_runs', params.userId, mapAgentRunRow(run));
+    if (targetAgent) {
+      queueSupabaseUpsert('agents', params.userId, mapAgentRow(targetAgent));
+    }
 
     pushNotification(
       params.userId,
@@ -321,7 +346,7 @@ export async function orchestrateCommand(params: {
       inputPrompt: params.instruction,
       outputSummary: null,
       toolCalls: [],
-      modelUsed: 'gemini-4-hydrogen',
+      modelUsed: 'gemini-3.5-flash-lite',
       tokensUsed: 0,
       durationMs: Date.now() - startedAt,
       errorMessage: message,
@@ -329,6 +354,8 @@ export async function orchestrateCommand(params: {
     };
     db.agentRuns.unshift(run);
     saveDb();
+    queueSupabaseUpsert('tasks', params.userId, mapTaskRow(task));
+    queueSupabaseUpsert('agent_runs', params.userId, mapAgentRunRow(run));
     return { task, run };
   }
 }
@@ -406,6 +433,10 @@ export async function executeApprovedTask(
       : 'Approved task completed.';
   task.updatedAt = new Date().toISOString();
   saveDb();
+  queueSupabaseUpsert('tasks', userId, mapTaskRow(task));
+  if (approval) {
+    queueSupabaseUpsert('task_approvals', userId, mapApprovalRow(approval));
+  }
 
   pushNotification(
     userId,

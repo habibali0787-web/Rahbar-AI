@@ -5,6 +5,7 @@ import {
   FileText,
   Globe,
   Layers,
+  Loader2,
   MessageSquare,
   Mic,
   MicOff,
@@ -43,6 +44,7 @@ export function HomeDashboard({
   const { profile, capabilities, notifications, refreshNotifications } = useAuth();
   const [command, setCommand] = useState('');
   const [executing, setExecuting] = useState(false);
+  const [executionStage, setExecutionStage] = useState('Creating task...');
   const [commandError, setCommandError] = useState<string | null>(null);
   const [attachedFiles, setAttachedFiles] = useState<MediaAsset[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -67,11 +69,11 @@ export function HomeDashboard({
         api.getAnalytics(),
         api.getCreativeJobs(),
       ]);
-      setConversations(convRes.conversations);
-      setTasks(taskRes.tasks);
-      setScheduledTasks(taskRes.scheduledTasks);
-      setUsage(analyticsRes.usage);
-      setCreativeJobs(creativeRes.jobs);
+      setConversations(Array.isArray(convRes?.conversations) ? convRes.conversations : []);
+      setTasks(Array.isArray(taskRes?.tasks) ? taskRes.tasks : []);
+      setScheduledTasks(Array.isArray(taskRes?.scheduledTasks) ? taskRes.scheduledTasks : []);
+      setUsage(Array.isArray(analyticsRes?.usage) ? analyticsRes.usage : []);
+      setCreativeJobs(Array.isArray(creativeRes?.jobs) ? creativeRes.jobs : []);
     } catch {
       // handled per section
     } finally {
@@ -156,7 +158,10 @@ export function HomeDashboard({
   const handleRunMasterAgent = async () => {
     if (!command.trim()) return;
     setExecuting(true);
+    setExecutionStage('Creating task...');
     setCommandError(null);
+    const t1 = window.setTimeout(() => setExecutionStage('Planning steps with Gemini...'), 900);
+    const t2 = window.setTimeout(() => setExecutionStage('Generating & executing actions...'), 2400);
     try {
       await api.orchestrate({ instruction: command.trim() });
       setCommand('');
@@ -165,6 +170,8 @@ export function HomeDashboard({
     } catch (err) {
       setCommandError(err instanceof Error ? err.message : 'Command execution failed.');
     } finally {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
       setExecuting(false);
     }
   };
@@ -187,6 +194,7 @@ export function HomeDashboard({
     }
   };
 
+  const safeNotifications = Array.isArray(notifications) ? notifications : [];
   const activeTasks = tasks.filter((t) =>
     ['created', 'planning', 'running', 'verifying', 'awaiting_approval'].includes(t.status)
   );
@@ -302,12 +310,23 @@ export function HomeDashboard({
                 disabled={executing || !command.trim()}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-medium transition-colors whitespace-nowrap"
               >
-                <Send className="w-3.5 h-3.5" />
-                <span>{executing ? 'Planning & Executing...' : 'Execute via Master Agent'}</span>
+                {executing ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Send className="w-3.5 h-3.5" />
+                )}
+                <span>{executing ? executionStage : 'Execute via Master Agent'}</span>
               </button>
             </div>
           </div>
         </div>
+
+        {executing && (
+          <div className="mt-3 p-3 rounded-lg border border-blue-500/30 bg-blue-950/25 flex items-center gap-2.5 text-xs text-blue-200">
+            <Loader2 className="w-4 h-4 animate-spin text-blue-400 shrink-0" />
+            <span className="font-medium">{executionStage}</span>
+          </div>
+        )}
 
         {commandError && (
           <div className="mt-3 p-3 rounded-lg border border-rose-500/30 bg-rose-950/30 text-xs text-rose-300">
@@ -581,11 +600,11 @@ export function HomeDashboard({
                 Workspace Activity
               </h3>
               <span className="text-xs text-slate-500 font-mono tabular-nums">
-                {notifications.length} total
+                {safeNotifications.length} total
               </span>
             </div>
             <div className="divide-y divide-slate-800/70">
-              {notifications.slice(0, 4).map((n) => (
+              {safeNotifications.slice(0, 4).map((n) => (
                 <div key={n.id} className="px-5 py-3 text-xs">
                   <div className="font-medium text-slate-200 flex items-center gap-1.5">
                     {n.severity === 'warning' ? (

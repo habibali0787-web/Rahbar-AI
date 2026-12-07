@@ -8,6 +8,13 @@ import {
 import { computeNextRunAt } from '../services/agents/toolRegistry.ts';
 import { AuthenticatedRequest, requireAuth } from '../services/auth.ts';
 import { getDb, recordAuditLog, saveDb } from '../services/database.ts';
+import {
+  mapApprovalRow,
+  mapScheduleRow,
+  mapTaskRow,
+  queueSupabaseDelete,
+  queueSupabaseUpsert,
+} from '../services/supabaseSync.ts';
 
 const router = express.Router();
 router.use(requireAuth);
@@ -74,12 +81,14 @@ router.post('/', async (req: AuthenticatedRequest, res) => {
   };
   db.tasks.unshift(task);
   saveDb();
+  queueSupabaseUpsert('tasks', req.user!.id, mapTaskRow(task));
   res.status(201).json({ task });
 });
 
 router.post('/:id/approve', async (req: AuthenticatedRequest, res) => {
   try {
     const task = await executeApprovedTask(req.user!.id, req.params.id);
+    queueSupabaseUpsert('tasks', req.user!.id, mapTaskRow(task));
     res.json({ task });
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : 'Approval failed.' });
@@ -99,8 +108,10 @@ router.post('/:id/reject', (req: AuthenticatedRequest, res) => {
   if (approval) {
     approval.decision = 'rejected';
     approval.decidedAt = new Date().toISOString();
+    queueSupabaseUpsert('task_approvals', req.user!.id, mapApprovalRow(approval));
   }
   saveDb();
+  queueSupabaseUpsert('tasks', req.user!.id, mapTaskRow(task));
   recordAuditLog(req.user!.id, 'TASK_REJECTED', 'task', task.id, task.title);
   res.json({ task });
 });
@@ -112,7 +123,20 @@ router.post('/:id/cancel', (req: AuthenticatedRequest, res) => {
   task.status = 'cancelled';
   task.updatedAt = new Date().toISOString();
   saveDb();
+  queueSupabaseUpsert('tasks', req.user!.id, mapTaskRow(task));
   res.json({ task });
+});
+
+router.delete('/:id', (req: AuthenticatedRequest, res) => {
+  const db = getDb();
+  const idx = db.tasks.findIndex((t) => t.id === req.params.id && t.userId === req.user!.id);
+  if (idx === -1) return res.status(404).json({ error: 'Task not found.' });
+  db.tasks.splice(idx, 1);
+  db.taskApprovals = db.taskApprovals.filter((a) => a.taskId !== req.params.id);
+  saveDb();
+  queueSupabaseDelete('task_approvals', req.user!.id, 'task_id', req.params.id);
+  queueSupabaseDelete('tasks', req.user!.id, 'id', req.params.id);
+  res.json({ ok: true });
 });
 
 router.post('/:id/retry', async (req: AuthenticatedRequest, res) => {
@@ -155,6 +179,7 @@ router.post('/scheduled', (req: AuthenticatedRequest, res) => {
   };
   db.scheduledTasks.unshift(job);
   saveDb();
+  queueSupabaseUpsert('scheduled_tasks', req.user!.id, mapScheduleRow(job));
   recordAuditLog(req.user!.id, 'SCHEDULE_CREATED', 'scheduled_task', job.id, job.title);
   res.status(201).json({ scheduledTask: job });
 });
@@ -171,6 +196,7 @@ router.patch('/scheduled/:id/toggle', (req: AuthenticatedRequest, res) => {
   }
   job.updatedAt = new Date().toISOString();
   saveDb();
+  queueSupabaseUpsert('scheduled_tasks', req.user!.id, mapScheduleRow(job));
   res.json({ scheduledTask: job });
 });
 
@@ -182,6 +208,7 @@ router.delete('/scheduled/:id', (req: AuthenticatedRequest, res) => {
   if (idx === -1) return res.status(404).json({ error: 'Scheduled task not found.' });
   db.scheduledTasks.splice(idx, 1);
   saveDb();
+  queueSupabaseDelete('scheduled_tasks', req.user!.id, 'id', req.params.id);
   res.json({ ok: true });
 });
 

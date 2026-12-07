@@ -1,6 +1,7 @@
 import { orchestrateCommand } from './agents/masterAgent.ts';
 import { computeNextRunAt } from './agents/toolRegistry.ts';
 import { getDb, pushNotification, saveDb } from './database.ts';
+import { mapScheduleRow, queueSupabaseUpsert } from './supabaseSync.ts';
 
 let schedulerStarted = false;
 
@@ -41,10 +42,12 @@ export function startSchedulerWorker() {
         job.lastStatus = task.status;
         job.updatedAt = new Date().toISOString();
         saveDb();
+        queueSupabaseUpsert('scheduled_tasks', job.userId, mapScheduleRow(job));
       } catch (err) {
         job.lastStatus = 'failed';
         job.updatedAt = new Date().toISOString();
         saveDb();
+        queueSupabaseUpsert('scheduled_tasks', job.userId, mapScheduleRow(job));
         pushNotification(
           job.userId,
           'Scheduled Task Failed',

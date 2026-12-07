@@ -3,7 +3,9 @@ import { v4 as uuidv4 } from 'uuid';
 import { z } from 'zod';
 import { ChatAttachment } from '../../src/types/rahbar.ts';
 import {
+  buildCompactRollingSummary,
   buildPartsFromAttachments,
+  shouldUseGoogleSearch,
   streamGeminiChat,
 } from '../services/ai/geminiAdapter.ts';
 import {
@@ -13,6 +15,12 @@ import {
 } from '../services/ai/modelRouter.ts';
 import { AuthenticatedRequest, requireAuth } from '../services/auth.ts';
 import { getDb, saveDb } from '../services/database.ts';
+import {
+  mapConversationRow,
+  mapMessageRow,
+  queueSupabaseDelete,
+  queueSupabaseUpsert,
+} from '../services/supabaseSync.ts';
 
 const router = express.Router();
 router.use(requireAuth);
@@ -35,6 +43,7 @@ const streamChatSchema = z.object({
   conversationId: z.string().min(1),
   message: z.string().min(1).max(24000),
   modelId: z.string().optional(),
+  webSearchMode: z.enum(['auto', 'always', 'off']).optional().default('auto'),
   regenerateFromMessageId: z.string().optional(),
   skipSaveUserMessage: z.boolean().optional().default(false),
   attachmentIds: z.array(z.string()).optional().default([]),
@@ -75,14 +84,16 @@ router.post('/conversations', (req: AuthenticatedRequest, res) => {
     userId: req.user!.id,
     projectId: parsed.data.projectId ?? null,
     title: parsed.data.title || 'New Conversation',
-    modelId: parsed.data.modelId || prefs?.defaultModel || 'gemini-4-hydrogen',
+    modelId: parsed.data.modelId || prefs?.defaultModel || 'gemini-3.5-flash-lite',
     memoryEnabled: parsed.data.memoryEnabled ?? prefs?.memoryEnabled ?? true,
+    rollingSummary: '',
     lastMessageAt: now,
     createdAt: now,
     updatedAt: now,
   };
   db.conversations.unshift(conv);
   saveDb();
+  queueSupabaseUpsert('conversations', req.user!.id, mapConversationRow(conv));
   res.status(201).json({ conversation: conv });
 });
 
@@ -114,6 +125,7 @@ router.patch('/conversations/:id', (req: AuthenticatedRequest, res) => {
   }
   Object.assign(conv, parsed.data, { updatedAt: new Date().toISOString() });
   saveDb();
+  queueSupabaseUpsert('conversations', req.user!.id, mapConversationRow(conv));
   res.json({ conversation: conv });
 });
 
@@ -128,6 +140,25 @@ router.delete('/conversations/:id', (req: AuthenticatedRequest, res) => {
   db.conversations.splice(idx, 1);
   db.messages = db.messages.filter((m) => m.conversationId !== req.params.id);
   saveDb();
+  queueSupabaseDelete('messages', req.user!.id, 'conversation_id', req.params.id);
+  queueSupabaseDelete('conversations', req.user!.id, 'id', req.params.id);
+  res.json({ ok: true });
+});
+
+router.delete('/conversations/:id/messages/:messageId', (req: AuthenticatedRequest, res) => {
+  const db = getDb();
+  const idx = db.messages.findIndex(
+    (m) =>
+      m.id === req.params.messageId &&
+      m.conversationId === req.params.id &&
+      m.userId === req.user!.id
+  );
+  if (idx === -1) {
+    return res.status(404).json({ error: 'Message not found.' });
+  }
+  db.messages.splice(idx, 1);
+  saveDb();
+  queueSupabaseDelete('messages', req.user!.id, 'id', req.params.messageId);
   res.json({ ok: true });
 });
 
@@ -166,9 +197,10 @@ router.post('/stream', async (req: AuthenticatedRequest, res) => {
           m.role === 'assistant'
         )
     );
+    queueSupabaseDelete('messages', req.user!.id, 'id', parsed.data.regenerateFromMessageId);
   }
 
-  // Build attachments from uploaded media assets
+  // Build attachments from uploaded media assets (compact URLs, no bloated binary)
   const attachedAssets = db.mediaAssets.filter(
     (a) => a.userId === req.user!.id && parsed.data.attachmentIds.includes(a.id)
   );
@@ -178,6 +210,7 @@ router.post('/stream', async (req: AuthenticatedRequest, res) => {
     mimeType: a.mimeType,
     sizeBytes: a.sizeBytes,
     fileAssetId: a.id,
+    url: a.publicUrl || undefined,
   }));
 
   // Save user message (unless regenerating or retrying an already-saved turn)
@@ -201,20 +234,24 @@ router.post('/stream', async (req: AuthenticatedRequest, res) => {
     conv.lastMessageAt = userMsg.createdAt;
     conv.updatedAt = userMsg.createdAt;
     saveDb();
+    queueSupabaseUpsert('conversations', req.user!.id, mapConversationRow(conv));
+    queueSupabaseUpsert('messages', req.user!.id, mapMessageRow(userMsg));
   }
 
-  // Gather prior conversation turns for context
+  // Gather prior conversation turns + compact rolling summary for unlimited multi-day chat
   const allConvMsgs = db.messages
     .filter((m) => m.conversationId === conv.id && m.userId === req.user!.id)
     .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
 
-  const historyMsgs = parsed.data.regenerateFromMessageId
-    ? allConvMsgs.slice(0, -1)
-    : allConvMsgs.slice(0, -1);
+  const historyMsgs = allConvMsgs.slice(0, -1);
+  if (historyMsgs.length > 12) {
+    const older = historyMsgs.slice(0, -12);
+    conv.rollingSummary = buildCompactRollingSummary(conv.rollingSummary, older);
+  }
 
-  const history = historyMsgs.slice(-16).map((m) => ({
+  const history = historyMsgs.slice(-12).map((m) => ({
     role: (m.role === 'assistant' ? 'model' : 'user') as 'user' | 'model',
-    parts: [{ text: m.content }],
+    parts: [{ text: m.content.slice(0, 3500) }],
   }));
 
   const project = conv.projectId
@@ -223,15 +260,16 @@ router.post('/stream', async (req: AuthenticatedRequest, res) => {
   const userMemories = conv.memoryEnabled
     ? db.memories
         .filter((m) => m.userId === req.user!.id)
-        .slice(0, 12)
+        .slice(0, 6)
         .map((m) => `- [${m.category}] ${m.content}`)
     : [];
 
   const systemInstruction = [
-    `You are RAHBAR AI ("One Agent. Multiple Intelligence. One Workspace. Complete Control."), a sharp, reliable Personal AI Operating System assistant for ${req.user!.fullName}.`,
-    `Answer strictly using Google Gemini and live Google Search grounding when up-to-date or factual web information is needed. Be accurate, structured, and transparent. Never fabricate external actions or claim unverified integrations succeeded.`,
-    project ? `Active Project Context (${project.name}): ${project.description} ${project.systemContext}` : '',
-    userMemories.length > 0 ? `User Workspace Memory:\n${userMemories.join('\n')}` : '',
+    `You are RAHBAR AI, a fast, helpful Personal AI assistant for ${req.user!.fullName}.`,
+    `Give direct, clear, natural answers right away. Match the user's language (English, Hindi, Hinglish, Urdu, etc.). Never fabricate tool actions.`,
+    project ? `Project (${project.name}): ${project.description} ${project.systemContext}` : '',
+    conv.rollingSummary ? `Earlier Conversation Context:\n${conv.rollingSummary}` : '',
+    userMemories.length > 0 ? `Memory:\n${userMemories.join('\n')}` : '',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -269,30 +307,46 @@ router.post('/stream', async (req: AuthenticatedRequest, res) => {
       })}\n\n`
     );
 
-    const { fullText, sources, inputTokens, outputTokens, latencyMs } = await streamGeminiChat({
-      userId: req.user!.id,
-      modelId: selectedModel.id,
-      systemInstruction,
-      history,
-      userParts,
-      useGoogleSearch: true,
-      signal: abortController.signal,
-      onChunk: (textChunk) => {
-        if (!res.writableEnded && !abortController.signal.aborted) {
-          res.write(`data: ${JSON.stringify({ type: 'chunk', text: textChunk })}\n\n`);
-        }
-      },
-    });
+    const useGoogleSearch =
+      parsed.data.webSearchMode === 'always'
+        ? true
+        : parsed.data.webSearchMode === 'off'
+        ? false
+        : shouldUseGoogleSearch(parsed.data.message);
+
+    const { fullText, modelUsed, sources, inputTokens, outputTokens, latencyMs } =
+      await streamGeminiChat({
+        userId: req.user!.id,
+        modelId: selectedModel.id,
+        systemInstruction,
+        history,
+        userParts,
+        useGoogleSearch,
+        signal: abortController.signal,
+        onStatus: (statusText) => {
+          if (!res.writableEnded && !abortController.signal.aborted) {
+            res.write(`data: ${JSON.stringify({ type: 'status', text: statusText })}\n\n`);
+          }
+        },
+        onChunk: (textChunk) => {
+          if (!res.writableEnded && !abortController.signal.aborted) {
+            res.write(`data: ${JSON.stringify({ type: 'chunk', text: textChunk })}\n\n`);
+          }
+        },
+      });
 
     if (!fullText && !abortController.signal.aborted) {
       throw new Error('Model returned an empty response. Please try again.');
     }
 
-    const finalContent = fullText
-      ? abortController.signal.aborted
-        ? `${fullText}\n\n*[Generation stopped]*`
-        : fullText
-      : '[Generation stopped]';
+    if (!fullText.trim()) {
+      if (!res.writableEnded) res.end();
+      return;
+    }
+
+    const finalContent = abortController.signal.aborted
+      ? `${fullText}\n\n*[Generation stopped]*`
+      : fullText;
 
     const assistantMsg = {
       id: assistantMsgId,
@@ -300,10 +354,10 @@ router.post('/stream', async (req: AuthenticatedRequest, res) => {
       userId: req.user!.id,
       role: 'assistant' as const,
       content: finalContent,
-      modelId: selectedModel.id,
+      modelId: modelUsed || selectedModel.id,
       provider: selectedModel.provider,
       attachments: [],
-      sources,
+      sources: sources.slice(0, 5),
       tokensUsed: inputTokens + outputTokens,
       latencyMs,
       createdAt: new Date().toISOString(),
@@ -312,6 +366,8 @@ router.post('/stream', async (req: AuthenticatedRequest, res) => {
     conv.lastMessageAt = assistantMsg.createdAt;
     conv.updatedAt = assistantMsg.createdAt;
     saveDb();
+    queueSupabaseUpsert('conversations', req.user!.id, mapConversationRow(conv));
+    queueSupabaseUpsert('messages', req.user!.id, mapMessageRow(assistantMsg));
 
     if (!res.writableEnded) {
       res.write(

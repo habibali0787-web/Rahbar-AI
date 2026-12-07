@@ -66,15 +66,17 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   });
 
   const contentType = res.headers.get('content-type') || '';
-  const data = contentType.includes('application/json')
-    ? await res.json()
-    : { error: await res.text() };
+  const isJson = contentType.includes('application/json');
+  const data = isJson ? await res.json() : { error: await res.text() };
 
   if (!res.ok) {
     if (res.status === 401 && !url.includes('/auth/login')) {
       notifyUnauthorized();
     }
     throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  if (!isJson) {
+    throw new Error('Unexpected non-JSON response from server.');
   }
   return data as T;
 }
@@ -167,6 +169,12 @@ export const api = {
       method: 'DELETE',
     }),
 
+  deleteChatMessage: (conversationId: string, messageId: string) =>
+    request<{ ok: boolean }>(
+      `/api/chat/conversations/${conversationId}/messages/${messageId}`,
+      { method: 'DELETE' }
+    ),
+
   // Agents & Master Orchestrator
   getAgents: () =>
     request<{
@@ -226,6 +234,9 @@ export const api = {
 
   retryTask: (id: string) =>
     request<{ task: TaskItem; run: AgentRun }>(`/api/tasks/${id}/retry`, { method: 'POST' }),
+
+  deleteTask: (id: string) =>
+    request<{ ok: boolean }>(`/api/tasks/${id}`, { method: 'DELETE' }),
 
   createScheduledTask: (payload: {
     title: string;
@@ -311,6 +322,9 @@ export const api = {
       body: JSON.stringify({ notes }),
     }),
 
+  deleteResearchSession: (id: string) =>
+    request<{ ok: boolean }>(`/api/workspace/research/${id}`, { method: 'DELETE' }),
+
   // Creative Studio
   getCreativeJobs: () => request<{ jobs: CreativeJob[] }>('/api/workspace/creative'),
 
@@ -332,6 +346,9 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  deleteCreativeJob: (id: string) =>
+    request<{ ok: boolean }>(`/api/workspace/creative/${id}`, { method: 'DELETE' }),
+
   // Social Media
   getSocialDrafts: () => request<{ drafts: SocialDraft[] }>('/api/workspace/social'),
 
@@ -351,6 +368,9 @@ export const api = {
       method: 'POST',
     }),
 
+  deleteSocialDraft: (id: string) =>
+    request<{ ok: boolean }>(`/api/workspace/social/${id}`, { method: 'DELETE' }),
+
   // Communication
   getCommunication: () =>
     request<{ contacts: VerifiedContact[]; drafts: CommunicationDraft[] }>(
@@ -365,6 +385,11 @@ export const api = {
     request<{ contact: VerifiedContact }>('/api/workspace/communication/contacts', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+
+  deleteContact: (id: string) =>
+    request<{ ok: boolean }>(`/api/workspace/communication/contacts/${id}`, {
+      method: 'DELETE',
     }),
 
   createCommDraft: (payload: {
@@ -384,6 +409,11 @@ export const api = {
       `/api/workspace/communication/drafts/${id}/send`,
       { method: 'POST' }
     ),
+
+  deleteCommDraft: (id: string) =>
+    request<{ ok: boolean }>(`/api/workspace/communication/drafts/${id}`, {
+      method: 'DELETE',
+    }),
 
   // Memory, Notifications, Connected Apps, Analytics
   getMemories: () => request<{ memories: MemoryItem[] }>('/api/workspace/memory'),
@@ -463,6 +493,33 @@ export const api = {
       '/api/workspace/analytics'
     ),
 
+  getSupabaseStatus: () =>
+    request<{
+      status: {
+        configured: boolean;
+        tablesReady: boolean;
+        bucketReady: boolean;
+        lastError: string | null;
+        lastSyncAt: string | null;
+        host: string | null;
+      };
+    }>('/api/workspace/supabase/status'),
+
+  getSupabaseSql: () => request<{ sql: string }>('/api/workspace/supabase/sql'),
+
+  syncSupabaseWorkspace: () =>
+    request<{
+      status: {
+        configured: boolean;
+        tablesReady: boolean;
+        bucketReady: boolean;
+        lastError: string | null;
+        lastSyncAt: string | null;
+        host: string | null;
+      };
+      syncedAt: string;
+    }>('/api/workspace/supabase/sync', { method: 'POST' }),
+
   exportWorkspaceData: () => request<Record<string, unknown>>('/api/workspace/data/export'),
 };
 
@@ -472,5 +529,89 @@ export async function fileToBase64(file: File): Promise<string> {
     reader.onload = () => resolve(String(reader.result || ''));
     reader.onerror = () => reject(new Error('Failed to read file.'));
     reader.readAsDataURL(file);
+  });
+}
+
+export async function compressImageForUpload(
+  file: File,
+  maxDimension = 1080,
+  quality = 0.78
+): Promise<{
+  base64Data: string;
+  mimeType: string;
+  fileName: string;
+  sizeKb: number;
+}> {
+  if (!file.type.startsWith('image/') || file.type === 'image/gif') {
+    const base64Data = await fileToBase64(file);
+    return {
+      base64Data,
+      mimeType: file.type || 'application/octet-stream',
+      fileName: file.name,
+      sizeKb: Math.max(1, Math.round(file.size / 1024)),
+    };
+  }
+
+  return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        let { width, height } = img;
+        if (width > maxDimension || height > maxDimension) {
+          const scale = Math.min(maxDimension / width, maxDimension / height);
+          width = Math.max(1, Math.round(width * scale));
+          height = Math.max(1, Math.round(height * scale));
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          throw new Error('Canvas unavailable');
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const outMime = 'image/webp';
+        let dataUrl = canvas.toDataURL(outMime, quality);
+        let finalMime = outMime;
+        if (!dataUrl.startsWith('data:image/webp')) {
+          finalMime = 'image/jpeg';
+          dataUrl = canvas.toDataURL(finalMime, quality);
+        }
+        const base64Len = dataUrl.split(',')[1]?.length || 0;
+        const approxBytes = Math.round((base64Len * 3) / 4);
+        const baseName = file.name.replace(/\.[^.]+$/, '');
+        const ext = finalMime === 'image/webp' ? 'webp' : 'jpg';
+        URL.revokeObjectURL(objectUrl);
+        resolve({
+          base64Data: dataUrl,
+          mimeType: finalMime,
+          fileName: `${baseName}.${ext}`,
+          sizeKb: Math.max(1, Math.round(approxBytes / 1024)),
+        });
+      } catch {
+        URL.revokeObjectURL(objectUrl);
+        fileToBase64(file).then((base64Data) =>
+          resolve({
+            base64Data,
+            mimeType: file.type,
+            fileName: file.name,
+            sizeKb: Math.max(1, Math.round(file.size / 1024)),
+          })
+        );
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      fileToBase64(file).then((base64Data) =>
+        resolve({
+          base64Data,
+          mimeType: file.type,
+          fileName: file.name,
+          sizeKb: Math.max(1, Math.round(file.size / 1024)),
+        })
+      );
+    };
+    img.src = objectUrl;
   });
 }

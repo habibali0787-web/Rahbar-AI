@@ -1,6 +1,6 @@
 import { Download, Eye, FileText, Search, Trash2, Upload } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { api, fileToBase64, getAuthHeaders, notifyUnauthorized } from '../services/api';
+import { api, compressImageForUpload, getAuthHeaders, notifyUnauthorized } from '../services/api';
 import { MediaAsset } from '../types/rahbar';
 
 export function FilesView() {
@@ -110,11 +110,11 @@ export function FilesView() {
     setUploading(true);
     setError(null);
     try {
-      const base64Data = await fileToBase64(file);
+      const prepared = await compressImageForUpload(file);
       await api.uploadFile({
-        fileName: file.name,
-        mimeType: file.type || 'application/octet-stream',
-        base64Data,
+        fileName: prepared.fileName,
+        mimeType: prepared.mimeType,
+        base64Data: prepared.base64Data,
         folder: uploadFolder || 'root',
       });
       await loadFiles();

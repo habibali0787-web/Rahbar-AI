@@ -15,7 +15,7 @@ export function AgentsView() {
   const [models, setModels] = useState<ConfiguredModelInfo[]>([]);
   const [selectedAgent, setSelectedAgent] = useState<AgentConfig | null>(null);
   const [editInstructions, setEditInstructions] = useState('');
-  const [editModel, setEditModel] = useState('gemini-4-hydrogen');
+  const [editModel, setEditModel] = useState('gemini-3.5-flash-lite');
 
   const [command, setCommand] = useState('');
   const [delegateSlug, setDelegateSlug] = useState('');

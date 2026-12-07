@@ -1,7 +1,7 @@
-import { BookOpen, ExternalLink, FileSearch, Globe, Save, Search } from 'lucide-react';
-import React, { useCallback, useEffect, useState } from 'react';
+import { BookOpen, ExternalLink, FileSearch, Globe, Loader2, Save, Search, Trash2 } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
-import { api } from '../services/api';
+import { api, getAuthHeaders, notifyUnauthorized } from '../services/api';
 import { ResearchSession } from '../types/rahbar';
 
 export function ResearchView() {
@@ -10,9 +10,12 @@ export function ResearchView() {
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<ResearchSession['mode']>('web');
   const [running, setRunning] = useState(false);
+  const [researchStage, setResearchStage] = useState('Searching live Google sources...');
+  const [streamMarkdown, setStreamMarkdown] = useState('');
   const [notes, setNotes] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   const loadSessions = useCallback(async () => {
     try {
@@ -33,19 +36,72 @@ export function ResearchView() {
 
   const handleRunResearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!query.trim()) return;
+    if (!query.trim() || running) return;
+    const submittedQuery = query.trim();
     setRunning(true);
+    setResearchStage('Searching live Google sources...');
+    setStreamMarkdown('');
     setError(null);
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
-      const res = await api.runResearch({ query: query.trim(), mode });
-      setQuery('');
-      setSelected(res.session);
-      setNotes(res.session.notes || '');
-      await loadSessions();
+      const res = await fetch('/api/workspace/research/stream', {
+        method: 'POST',
+        credentials: 'include',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        signal: controller.signal,
+        body: JSON.stringify({ query: submittedQuery, mode }),
+      });
+
+      if (!res.ok || !res.body) {
+        if (res.status === 401) notifyUnauthorized();
+        const errPayload = await res.json().catch(() => ({ error: 'Research stream failed.' }));
+        throw new Error(errPayload.error || 'Research query failed.');
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let accumulated = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const blocks = buffer.split('\n\n');
+        buffer = blocks.pop() || '';
+
+        for (const block of blocks) {
+          const dataLine = block.split('\n').find((l) => l.startsWith('data: '));
+          if (!dataLine) continue;
+          const raw = dataLine.slice(6).trim();
+          if (!raw) continue;
+          const event = JSON.parse(raw);
+          if (event.type === 'status' && event.text) {
+            setResearchStage(event.text);
+          } else if (event.type === 'chunk' && event.text) {
+            accumulated += event.text;
+            setStreamMarkdown(accumulated);
+          } else if (event.type === 'error') {
+            throw new Error(event.error || 'Research query failed.');
+          } else if (event.type === 'done' && event.session) {
+            setQuery('');
+            setSelected(event.session);
+            setNotes(event.session.notes || '');
+            await loadSessions();
+          }
+        }
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Research query failed.');
+      if ((err as Error).name !== 'AbortError') {
+        setError(err instanceof Error ? err.message : 'Research query failed.');
+      }
     } finally {
       setRunning(false);
+      setStreamMarkdown('');
+      abortRef.current = null;
     }
   };
 
@@ -61,6 +117,21 @@ export function ResearchView() {
       setError(err instanceof Error ? err.message : 'Failed to save research notes.');
     } finally {
       setSavingNotes(false);
+    }
+  };
+
+  const handleDeleteSession = async (sessionId: string) => {
+    try {
+      setError(null);
+      await api.deleteResearchSession(sessionId);
+      setSessions((prev) => prev.filter((s) => s.id !== sessionId));
+      if (selected?.id === sessionId) {
+        const remaining = sessions.filter((s) => s.id !== sessionId);
+        setSelected(remaining[0] || null);
+        setNotes(remaining[0]?.notes || '');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete research session.');
     }
   };
 
@@ -111,10 +182,21 @@ export function ResearchView() {
             disabled={running || !query.trim()}
             className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-medium whitespace-nowrap"
           >
-            <Globe className="w-3.5 h-3.5" />
-            <span>{running ? 'Researching...' : 'Run Grounded Research'}</span>
+            {running ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Globe className="w-3.5 h-3.5" />
+            )}
+            <span>{running ? researchStage : 'Run Grounded Research'}</span>
           </button>
         </form>
+
+        {running && (
+          <div className="mt-3 p-3 rounded-lg border border-blue-500/30 bg-blue-950/25 flex items-center gap-2.5 text-xs text-blue-200">
+            <Loader2 className="w-4 h-4 animate-spin text-blue-400 shrink-0" />
+            <span className="font-medium">{researchStage}</span>
+          </div>
+        )}
 
         {error && (
           <div className="mt-3 p-3 rounded-lg border border-rose-500/30 bg-rose-950/30 text-xs text-rose-300">
@@ -137,26 +219,38 @@ export function ResearchView() {
               </div>
             ) : (
               sessions.map((s) => (
-                <button
+                <div
                   key={s.id}
-                  type="button"
-                  onClick={() => {
-                    setSelected(s);
-                    setNotes(s.notes || '');
-                  }}
-                  className={`w-full text-left p-3.5 transition-colors ${
+                  className={`flex items-start justify-between gap-2 p-3.5 transition-colors ${
                     selected?.id === s.id ? 'bg-blue-600/10' : 'hover:bg-slate-800/40'
                   }`}
                 >
-                  <div className="text-xs font-medium text-slate-100 line-clamp-2">
-                    {s.query}
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-1.5 font-mono">
-                    <span className="capitalize">{s.mode}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{s.sources.length} sources</span>
-                  </div>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelected(s);
+                      setNotes(s.notes || '');
+                    }}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <div className="text-xs font-medium text-slate-100 line-clamp-2">
+                      {s.query}
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-1.5 font-mono">
+                      <span className="capitalize">{s.mode}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{s.sources.length} sources</span>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteSession(s.id)}
+                    aria-label="Delete research session"
+                    className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               ))
             )}
           </div>
@@ -165,7 +259,32 @@ export function ResearchView() {
         {/* Main AI Analysis */}
         <div className="lg:col-span-6 space-y-6">
           <section className="rounded-xl border border-slate-800/90 bg-[#0B1222] p-5 min-h-[360px]">
-            {!selected ? (
+            {running ? (
+              <div className="space-y-4">
+                <div className="pb-3 border-b border-slate-800/80 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-xs text-blue-300">
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                    <span className="font-medium">
+                      {streamMarkdown ? 'Generating grounded report...' : researchStage}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => abortRef.current?.abort()}
+                    className="px-2.5 py-1 rounded bg-rose-600/80 hover:bg-rose-500 text-[11px] text-white font-medium"
+                  >
+                    Stop
+                  </button>
+                </div>
+                {streamMarkdown ? (
+                  <MarkdownRenderer content={streamMarkdown} />
+                ) : (
+                  <div className="h-48 flex items-center justify-center text-xs text-slate-400">
+                    {researchStage}
+                  </div>
+                )}
+              </div>
+            ) : !selected ? (
               <div className="h-64 flex flex-col items-center justify-center text-center text-xs text-slate-400">
                 <FileSearch className="w-8 h-8 text-slate-600 mb-2" />
                 <p>Run a research query to view synthesized analysis and verified sources.</p>

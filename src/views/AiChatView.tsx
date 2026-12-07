@@ -6,6 +6,7 @@ import {
   FileText,
   Globe,
   History,
+  Loader2,
   Mic,
   MicOff,
   Paperclip,
@@ -20,7 +21,7 @@ import {
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AuthenticatedImage } from '../components/common/AuthenticatedImage';
 import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
-import { api, fileToBase64, getAuthHeaders, notifyUnauthorized } from '../services/api';
+import { api, compressImageForUpload, getAuthHeaders, notifyUnauthorized } from '../services/api';
 import {
   ChatMessage,
   ConfiguredModelInfo,
@@ -49,12 +50,14 @@ export function AiChatView({
   const [searchQuery, setSearchQuery] = useState('');
   const [projectFilter, setProjectFilter] = useState<string>('all');
   const [inputText, setInputText] = useState('');
-  const [selectedModel, setSelectedModel] = useState('gemini-4-hydrogen');
+  const [selectedModel, setSelectedModel] = useState('gemini-3.5-flash-lite');
+  const [webSearchMode, setWebSearchMode] = useState<'auto' | 'always' | 'off'>('auto');
   const [attachedAssets, setAttachedAssets] = useState<MediaAsset[]>([]);
   const [uploading, setUploading] = useState(false);
 
   const [streaming, setStreaming] = useState(false);
   const [streamBuffer, setStreamBuffer] = useState('');
+  const [streamStatus, setStreamStatus] = useState('Connecting to Gemini...');
   const [error, setError] = useState<string | null>(null);
   const [lastFailedRequest, setLastFailedRequest] = useState<{
     conversationId: string;
@@ -162,13 +165,14 @@ export function AiChatView({
     }) => {
       setStreaming(true);
       setStreamBuffer('');
+      setStreamStatus('Connecting to Gemini...');
       setError(null);
       setLastFailedRequest(null);
 
       const controller = new AbortController();
       abortRef.current = controller;
 
-      try {
+      const executeAttempt = async (attemptSkipSave: boolean) => {
         const res = await fetch('/api/chat/stream', {
           method: 'POST',
           credentials: 'include',
@@ -178,8 +182,9 @@ export function AiChatView({
             conversationId: params.conversationId,
             message: params.messageText,
             modelId: selectedModel,
+            webSearchMode,
             regenerateFromMessageId: params.regenerateFromMessageId,
-            skipSaveUserMessage: Boolean(params.skipSaveUserMessage),
+            skipSaveUserMessage: attemptSkipSave,
             attachmentIds: params.attachmentIds || [],
           }),
         });
@@ -212,7 +217,9 @@ export function AiChatView({
             const jsonStr = dataLine.slice(6).trim();
             if (!jsonStr) continue;
             const event = JSON.parse(jsonStr);
-            if (event.type === 'chunk') {
+            if (event.type === 'status' && event.text) {
+              setStreamStatus(event.text);
+            } else if (event.type === 'chunk') {
               accumulated += event.text;
               setStreamBuffer(accumulated);
             } else if (event.type === 'error') {
@@ -223,6 +230,27 @@ export function AiChatView({
               await loadSidebarData();
             }
           }
+        }
+      };
+
+      try {
+        try {
+          await executeAttempt(Boolean(params.skipSaveUserMessage));
+        } catch (firstErr) {
+          const msg = firstErr instanceof Error ? firstErr.message.toLowerCase() : '';
+          const shouldAutoRetry =
+            (firstErr as Error).name !== 'AbortError' &&
+            !msg.includes('unauthorized') &&
+            !msg.includes('api key');
+          if (!shouldAutoRetry) {
+            throw firstErr;
+          }
+          setStreamStatus('Reconnecting automatically...');
+          await new Promise((r) => setTimeout(r, 850));
+          if (controller.signal.aborted) {
+            throw firstErr;
+          }
+          await executeAttempt(!params.regenerateFromMessageId);
         }
       } catch (err) {
         if ((err as Error).name !== 'AbortError') {
@@ -240,7 +268,7 @@ export function AiChatView({
         abortRef.current = null;
       }
     },
-    [selectedModel, openConversation, loadSidebarData]
+    [selectedModel, webSearchMode, openConversation, loadSidebarData]
   );
 
   // Handle search & project filters cleanly
@@ -367,17 +395,28 @@ export function AiChatView({
     }
   };
 
+  const handleDeleteMessage = async (messageId: string) => {
+    if (!activeConv || streaming || messageId.startsWith('temp-')) return;
+    try {
+      setError(null);
+      await api.deleteChatMessage(activeConv.id, messageId);
+      setMessages((prev) => prev.filter((m) => m.id !== messageId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete message.');
+    }
+  };
+
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploading(true);
     setError(null);
     try {
-      const base64Data = await fileToBase64(file);
+      const prepared = await compressImageForUpload(file);
       const res = await api.uploadFile({
-        fileName: file.name,
-        mimeType: file.type || 'application/octet-stream',
-        base64Data,
+        fileName: prepared.fileName,
+        mimeType: prepared.mimeType,
+        base64Data: prepared.base64Data,
         folder: 'chat-attachments',
         projectId: activeConv?.projectId || null,
       });
@@ -635,6 +674,19 @@ export function AiChatView({
               )}
             </select>
 
+            <select
+              value={webSearchMode}
+              onChange={(e) =>
+                setWebSearchMode(e.target.value as 'auto' | 'always' | 'off')
+              }
+              aria-label="Google Search mode"
+              className="px-2.5 py-1.5 rounded-lg bg-[#070B14] border border-slate-800 text-xs text-slate-300 focus:outline-none focus:border-blue-500"
+            >
+              <option value="auto">Web: Smart Auto</option>
+              <option value="always">Web: Always On</option>
+              <option value="off">Web: Off (Fastest)</option>
+            </select>
+
             {activeConv && (
               <label className="inline-flex items-center gap-1.5 text-xs text-slate-400 cursor-pointer">
                 <input
@@ -766,12 +818,12 @@ export function AiChatView({
                   </div>
                 )}
 
-                {msg.role === 'assistant' && (
+                {msg.role === 'assistant' ? (
                   <div className="mt-3 pt-2.5 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-3 text-[11px] text-slate-500">
                     <div className="font-mono tabular-nums">
                       {msg.modelId} · {msg.tokensUsed} tokens · {msg.latencyMs}ms
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2.5">
                       <button
                         type="button"
                         onClick={() => handleCopy(msg.id, msg.content)}
@@ -793,8 +845,32 @@ export function AiChatView({
                         <RefreshCw className="w-3.5 h-3.5" />
                         <span>Regenerate</span>
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteMessage(msg.id)}
+                        disabled={streaming}
+                        aria-label="Delete message"
+                        className="inline-flex items-center gap-1 text-slate-400 hover:text-rose-400 disabled:opacity-40 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
+                ) : (
+                  !msg.id.startsWith('temp-') && (
+                    <div className="mt-1.5 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteMessage(msg.id)}
+                        disabled={streaming}
+                        aria-label="Delete message"
+                        className="text-[11px] text-blue-200/70 hover:text-rose-300 inline-flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Delete</span>
+                      </button>
+                    </div>
+                  )
                 )}
               </div>
             </div>
@@ -802,12 +878,12 @@ export function AiChatView({
 
           {streaming && (
             <div className="max-w-3xl mx-auto">
-              <div className="rounded-2xl px-4 py-3 bg-[#0B1222] border border-blue-500/30 text-slate-100">
-                {streamBuffer ? (
-                  <MarkdownRenderer content={streamBuffer} />
-                ) : (
-                  <span className="text-xs text-slate-400">Generating response...</span>
-                )}
+              <div className="rounded-2xl px-4 py-3 bg-[#0B1222] border border-blue-500/30 text-slate-100 space-y-2">
+                <div className="flex items-center gap-2 text-xs text-blue-300">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <span>{streamBuffer ? 'Generating response...' : streamStatus}</span>
+                </div>
+                {streamBuffer && <MarkdownRenderer content={streamBuffer} />}
               </div>
             </div>
           )}

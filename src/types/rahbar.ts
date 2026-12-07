@@ -74,6 +74,7 @@ export interface ChatAttachment {
   sizeBytes: number;
   fileAssetId?: string;
   inlineTextPreview?: string;
+  url?: string;
 }
 
 export interface Conversation {
@@ -83,6 +84,7 @@ export interface Conversation {
   title: string;
   modelId: string;
   memoryEnabled: boolean;
+  rollingSummary?: string;
   lastMessageAt: string;
   createdAt: string;
   updatedAt: string;
@@ -231,7 +233,9 @@ export interface MediaAsset {
   sizeBytes: number;
   folder: string;
   mediaKind: 'document' | 'pdf' | 'image' | 'video' | 'audio' | 'other';
+  storageBucket?: string;
   storagePath: string;
+  publicUrl?: string | null;
   createdAt: string;
 }
 
@@ -287,6 +291,8 @@ export interface CreativeReferenceAsset {
   fileName: string;
   mimeType: string;
   roleLabel: string;
+  url?: string;
+  sizeKb?: number;
 }
 
 export interface CreativeJob {
@@ -302,6 +308,8 @@ export interface CreativeJob {
   status: 'drafted' | 'configuration_required' | 'completed' | 'failed';
   providerRequired: string;
   outputUrl: string | null;
+  storagePath?: string | null;
+  sizeKb?: number;
   createdAt: string;
 }
 

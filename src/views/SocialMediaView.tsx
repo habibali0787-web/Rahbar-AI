@@ -1,4 +1,4 @@
-import { Calendar, Send, Share2 } from 'lucide-react';
+import { Calendar, Send, Share2, Trash2 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { StatusLabel } from '../components/common/StatusLabel';
 import { api } from '../services/api';
@@ -91,6 +91,16 @@ export function SocialMediaView() {
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : 'Publishing blocked.');
       await loadData();
+    }
+  };
+
+  const handleDeleteDraft = async (id: string) => {
+    setFeedback(null);
+    try {
+      await api.deleteSocialDraft(id);
+      setDrafts((prev) => prev.filter((d) => d.id !== id));
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'Failed to delete draft.');
     }
   };
 
@@ -239,14 +249,24 @@ export function SocialMediaView() {
                     </span>
                     <StatusLabel status={draft.status} />
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handlePublish(draft.id)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium whitespace-nowrap"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>Approve & Publish</span>
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handlePublish(draft.id)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium whitespace-nowrap"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Approve & Publish</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteDraft(draft.id)}
+                      aria-label="Delete social draft"
+                      className="p-1.5 rounded-lg border border-slate-800 text-slate-400 hover:text-rose-400"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
 
                 <p className="text-xs text-slate-300 whitespace-pre-wrap leading-relaxed">

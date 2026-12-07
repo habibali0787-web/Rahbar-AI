@@ -4,6 +4,7 @@ import { orchestrateCommand } from '../services/agents/masterAgent.ts';
 import { TOOL_REGISTRY } from '../services/agents/toolRegistry.ts';
 import { AuthenticatedRequest, requireAuth } from '../services/auth.ts';
 import { getDb, saveDb } from '../services/database.ts';
+import { mapAgentRow, queueSupabaseUpsert } from '../services/supabaseSync.ts';
 
 const router = express.Router();
 router.use(requireAuth);
@@ -47,6 +48,7 @@ router.patch('/:id', (req: AuthenticatedRequest, res) => {
   }
   Object.assign(agent, parsed.data, { updatedAt: new Date().toISOString() });
   saveDb();
+  queueSupabaseUpsert('agents', req.user!.id, mapAgentRow(agent));
   res.json({ agent });
 });
 

@@ -17,6 +17,8 @@ import {
   generateGeminiCreativeSpec,
   generateGeminiText,
   runGroundedResearch,
+  streamGeminiCreativeSpec,
+  streamGroundedResearch,
 } from '../services/ai/geminiAdapter.ts';
 import { AuthenticatedRequest, requireAuth } from '../services/auth.ts';
 import {
@@ -24,8 +26,27 @@ import {
   recordAuditLog,
   saveDb,
   syncConnectedAccountsForUser,
+  syncFullUserWorkspace,
   UPLOADS_DIR,
 } from '../services/database.ts';
+import {
+  checkSupabaseSyncHealth,
+  deleteFromSupabaseStorage,
+  getSupabaseSetupSql,
+  mapCommDraftRow,
+  mapConnectedAccountRow,
+  mapContactRow,
+  mapCreativeJobRow,
+  mapMediaAssetRow,
+  mapMemoryRow,
+  mapNotificationRow,
+  mapProjectRow,
+  mapResearchRow,
+  mapSocialDraftRow,
+  queueSupabaseDelete,
+  queueSupabaseUpsert,
+  uploadToSupabaseStorage,
+} from '../services/supabaseSync.ts';
 
 const router = express.Router();
 router.use(requireAuth);
@@ -58,6 +79,7 @@ router.post('/projects', (req: AuthenticatedRequest, res) => {
   };
   db.projects.unshift(project);
   saveDb();
+  queueSupabaseUpsert('projects', req.user!.id, mapProjectRow(project));
   res.status(201).json({ project });
 });
 
@@ -69,6 +91,7 @@ router.delete('/projects/:id', (req: AuthenticatedRequest, res) => {
   if (idx === -1) return res.status(404).json({ error: 'Project not found.' });
   db.projects.splice(idx, 1);
   saveDb();
+  queueSupabaseDelete('projects', req.user!.id, 'id', req.params.id);
   res.json({ ok: true });
 });
 
@@ -100,7 +123,7 @@ router.get('/files', (req: AuthenticatedRequest, res) => {
   res.json({ files });
 });
 
-router.post('/files/upload', (req: AuthenticatedRequest, res) => {
+router.post('/files/upload', async (req: AuthenticatedRequest, res) => {
   const schema = z.object({
     fileName: z.string().min(1).max(240),
     mimeType: z.string().min(1).max(160),
@@ -126,6 +149,14 @@ router.post('/files/upload', (req: AuthenticatedRequest, res) => {
   }
   fs.writeFileSync(fullPath, buffer);
 
+  const cloudStorage = await uploadToSupabaseStorage({
+    userId: req.user!.id,
+    folder: parsed.data.folder,
+    storageFileName,
+    mimeType: parsed.data.mimeType,
+    buffer,
+  });
+
   const db = getDb();
   const asset: MediaAsset = {
     id: uuidv4(),
@@ -136,11 +167,14 @@ router.post('/files/upload', (req: AuthenticatedRequest, res) => {
     sizeBytes: buffer.length,
     folder: parsed.data.folder,
     mediaKind: classifyMediaKind(parsed.data.mimeType, parsed.data.fileName),
-    storagePath: storageFileName,
+    storageBucket: cloudStorage.storageBucket,
+    storagePath: cloudStorage.publicUrl ? cloudStorage.storagePath : storageFileName,
+    publicUrl: cloudStorage.publicUrl,
     createdAt: new Date().toISOString(),
   };
   db.mediaAssets.unshift(asset);
   saveDb();
+  queueSupabaseUpsert('media_assets', req.user!.id, mapMediaAssetRow(asset));
   recordAuditLog(req.user!.id, 'FILE_UPLOADED', 'media_asset', asset.id, asset.fileName);
   res.status(201).json({ file: asset });
 });
@@ -154,6 +188,9 @@ router.get('/files/:id/content', (req: AuthenticatedRequest, res) => {
   const uploadsRoot = path.resolve(UPLOADS_DIR);
   const fullPath = path.resolve(uploadsRoot, path.basename(asset.storagePath));
   if (!fullPath.startsWith(uploadsRoot + path.sep) || !fs.existsSync(fullPath)) {
+    if (asset.publicUrl) {
+      return res.redirect(asset.publicUrl);
+    }
     return res.status(404).json({ error: 'File content missing.' });
   }
   res.setHeader('Content-Type', asset.mimeType);
@@ -161,7 +198,7 @@ router.get('/files/:id/content', (req: AuthenticatedRequest, res) => {
   fs.createReadStream(fullPath).pipe(res);
 });
 
-router.delete('/files/:id', (req: AuthenticatedRequest, res) => {
+router.delete('/files/:id', async (req: AuthenticatedRequest, res) => {
   const db = getDb();
   const idx = db.mediaAssets.findIndex(
     (f) => f.id === req.params.id && f.userId === req.user!.id
@@ -170,7 +207,9 @@ router.delete('/files/:id', (req: AuthenticatedRequest, res) => {
   const [removed] = db.mediaAssets.splice(idx, 1);
   const fullPath = path.resolve(UPLOADS_DIR, path.basename(removed.storagePath));
   if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
+  await deleteFromSupabaseStorage(req.user!.id, removed.storagePath);
   saveDb();
+  queueSupabaseDelete('media_assets', req.user!.id, 'id', removed.id);
   res.json({ ok: true });
 });
 
@@ -214,11 +253,78 @@ router.post('/research', async (req: AuthenticatedRequest, res) => {
     };
     db.researchSessions.unshift(session);
     saveDb();
+    queueSupabaseUpsert('research_sessions', req.user!.id, mapResearchRow(session));
     res.status(201).json({ session });
   } catch (err) {
     res.status(500).json({
       error: err instanceof Error ? err.message : 'Research request failed.',
     });
+  }
+});
+
+router.post('/research/stream', async (req: AuthenticatedRequest, res) => {
+  const schema = z.object({
+    query: z.string().min(2).max(1500),
+    mode: z.enum(['web', 'deep', 'academic', 'document']).default('web'),
+    projectId: z.string().nullable().optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Research query required.' });
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders();
+
+  const abortController = new AbortController();
+  res.on('close', () => {
+    if (!res.writableEnded) abortController.abort();
+  });
+
+  const emit = (payload: Record<string, unknown>) => {
+    if (!res.writableEnded && !abortController.signal.aborted) {
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    }
+  };
+
+  try {
+    emit({ type: 'status', text: 'Searching live Google sources...' });
+    const result = await streamGroundedResearch({
+      userId: req.user!.id,
+      query: parsed.data.query,
+      mode: parsed.data.mode,
+      signal: abortController.signal,
+      onStatus: (text) => emit({ type: 'status', text }),
+      onChunk: (text) => emit({ type: 'chunk', text }),
+    });
+
+    const db = getDb();
+    const session = {
+      id: uuidv4(),
+      userId: req.user!.id,
+      projectId: parsed.data.projectId ?? null,
+      query: parsed.data.query,
+      mode: parsed.data.mode,
+      analysisMarkdown: result.analysisMarkdown,
+      sources: result.sources,
+      citations: result.citations,
+      notes: '',
+      modelUsed: result.modelUsed,
+      createdAt: new Date().toISOString(),
+    };
+    db.researchSessions.unshift(session);
+    saveDb();
+    queueSupabaseUpsert('research_sessions', req.user!.id, mapResearchRow(session));
+
+    emit({ type: 'done', session });
+    if (!res.writableEnded) res.end();
+  } catch (err) {
+    emit({
+      type: 'error',
+      error: err instanceof Error ? err.message : 'Research request failed.',
+    });
+    if (!res.writableEnded) res.end();
   }
 });
 
@@ -230,7 +336,20 @@ router.patch('/research/:id/notes', (req: AuthenticatedRequest, res) => {
   if (!session) return res.status(404).json({ error: 'Research session not found.' });
   session.notes = String(req.body?.notes || '').slice(0, 10000);
   saveDb();
+  queueSupabaseUpsert('research_sessions', req.user!.id, mapResearchRow(session));
   res.json({ session });
+});
+
+router.delete('/research/:id', (req: AuthenticatedRequest, res) => {
+  const db = getDb();
+  const idx = db.researchSessions.findIndex(
+    (r) => r.id === req.params.id && r.userId === req.user!.id
+  );
+  if (idx === -1) return res.status(404).json({ error: 'Research session not found.' });
+  db.researchSessions.splice(idx, 1);
+  saveDb();
+  queueSupabaseDelete('research_sessions', req.user!.id, 'id', req.params.id);
+  res.json({ ok: true });
 });
 
 // ─── Creative Studio ──────────────────────────────────────────────────────────
@@ -242,102 +361,338 @@ router.get('/creative', (req: AuthenticatedRequest, res) => {
   });
 });
 
-router.post('/creative', async (req: AuthenticatedRequest, res) => {
-  const schema = z.object({
-    modality: z.enum(['image', 'video', 'audio']),
-    subType: z.string().min(1).max(80),
-    aspectRatio: z.enum(['1:1', '9:16', '16:9', '3:4', '4:3']).optional().default('1:1'),
-    prompt: z.string().min(2).max(4000),
-    referenceImages: z
-      .array(
-        z.object({
-          assetId: z.string().optional(),
-          fileName: z.string().min(1).max(200),
-          mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
-          roleLabel: z.string().max(80).optional().default('Reference Image'),
-          base64Data: z.string().max(12_000_000).optional(),
-        })
-      )
-      .max(4)
-      .optional()
-      .default([]),
-  });
-  const parsed = schema.safeParse(req.body);
+const creativeRequestSchema = z.object({
+  modality: z.enum(['image', 'video', 'audio']),
+  subType: z.string().min(1).max(80),
+  aspectRatio: z.enum(['1:1', '9:16', '16:9', '3:4', '4:3']).optional().default('1:1'),
+  prompt: z.string().min(2).max(4000),
+  referenceImages: z
+    .array(
+      z.object({
+        assetId: z.string().optional(),
+        fileName: z.string().min(1).max(200),
+        mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
+        roleLabel: z.string().max(80).optional().default('Reference Image'),
+        base64Data: z.string().max(12_000_000).optional(),
+      })
+    )
+    .max(4)
+    .optional()
+    .default([]),
+});
+
+const CREATIVE_PROVIDER_MAP = {
+  image: 'Gemini Paid Image Synthesis (gemini-3.1-flash-lite-image)',
+  video: 'Gemini Omni Video / External Video Engine',
+  audio: 'Gemini TTS / Audio Synthesis Provider',
+} as const;
+
+function escapeXml(str: string): string {
+  return (str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function wrapLines(text: string, maxChars: number, maxLines: number): string[] {
+  const words = (text || '').replace(/\s+/g, ' ').trim().split(' ');
+  const lines: string[] = [];
+  let current = '';
+  for (const w of words) {
+    if ((current + ' ' + w).trim().length > maxChars) {
+      if (current) lines.push(current);
+      current = w;
+      if (lines.length >= maxLines) break;
+    } else {
+      current = (current + ' ' + w).trim();
+    }
+  }
+  if (current && lines.length < maxLines) lines.push(current);
+  return lines.slice(0, maxLines);
+}
+
+function buildCreativePreviewSvg(params: {
+  modality: string;
+  subType: string;
+  aspectRatio: string;
+  prompt: string;
+  brief: string;
+  modelUsed: string;
+}): string {
+  const dims: Record<string, { w: number; h: number }> = {
+    '9:16': { w: 540, h: 960 },
+    '16:9': { w: 960, h: 540 },
+    '3:4': { w: 600, h: 800 },
+    '4:3': { w: 800, h: 600 },
+    '1:1': { w: 720, h: 720 },
+  };
+  const { w, h } = dims[params.aspectRatio] || dims['1:1'];
+  const maxChars = w < 620 ? 38 : 66;
+  const promptLines = wrapLines(params.prompt, maxChars, 4);
+  const briefClean = params.brief.replace(/[#*`]/g, '').replace(/\s+/g, ' ').trim();
+  const briefLines = wrapLines(briefClean, maxChars, 5);
+
+  const promptYStart = Math.round(h * 0.28);
+  const briefYStart = promptYStart + promptLines.length * 28 + 64;
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#070B14"/>
+      <stop offset="55%" stop-color="#0B1328"/>
+      <stop offset="100%" stop-color="#111C3A"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#06B6D4"/>
+    </linearGradient>
+  </defs>
+  <rect width="${w}" height="${h}" fill="url(#bg)"/>
+  <rect x="28" y="28" width="${w - 56}" height="${h - 56}" rx="20" fill="none" stroke="#1E293B" stroke-width="2"/>
+  <rect x="44" y="46" width="160" height="28" rx="6" fill="#172554"/>
+  <text x="58" y="64" fill="#93C5FD" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="700">${escapeXml(params.modality.toUpperCase())} · ${escapeXml(params.aspectRatio)}</text>
+  <text x="${w - 48}" y="64" text-anchor="end" fill="#64748B" font-family="ui-monospace, monospace" font-size="12">${escapeXml(params.modelUsed)}</text>
+  <text x="44" y="106" fill="#F8FAFC" font-family="ui-sans-serif, system-ui, sans-serif" font-size="24" font-weight="700">${escapeXml(params.subType)}</text>
+  <rect x="44" y="122" width="120" height="4" rx="2" fill="url(#accent)"/>
+  <text x="44" y="${promptYStart - 24}" fill="#60A5FA" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="600">CREATIVE PROMPT</text>
+  ${promptLines.map((line, i) => `<text x="44" y="${promptYStart + i * 28}" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="19">${escapeXml(line)}</text>`).join('\n  ')}
+  <text x="44" y="${briefYStart - 24}" fill="#34D399" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="600">RAHBAR STUDIO DIRECTION</text>
+  ${briefLines.map((line, i) => `<text x="44" y="${briefYStart + i * 24}" fill="#94A3B8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="15">${escapeXml(line)}</text>`).join('\n  ')}
+  <text x="44" y="${h - 46}" fill="#475569" font-family="ui-monospace, monospace" font-size="12">RAHBAR AI Creative Studio Blueprint</text>
+</svg>`;
+}
+
+async function persistCreativeReferences(
+  userId: string,
+  referenceImages: z.infer<typeof creativeRequestSchema>['referenceImages']
+) {
+  const db = getDb();
+  const uploadsRoot = path.resolve(UPLOADS_DIR);
+  const savedRefs: Array<{
+    assetId: string;
+    fileName: string;
+    mimeType: string;
+    roleLabel: string;
+    storagePath: string;
+    url?: string;
+    sizeKb: number;
+  }> = [];
+
+  for (const ref of referenceImages) {
+    if (ref.assetId) {
+      const existing = db.mediaAssets.find(
+        (a) => a.id === ref.assetId && a.userId === userId
+      );
+      if (existing) {
+        savedRefs.push({
+          assetId: existing.id,
+          fileName: existing.fileName,
+          mimeType: existing.mimeType,
+          roleLabel: ref.roleLabel,
+          storagePath: existing.storagePath,
+          url: existing.publicUrl || undefined,
+          sizeKb: Math.max(1, Math.round(existing.sizeBytes / 1024)),
+        });
+        continue;
+      }
+    }
+    if (ref.base64Data) {
+      const cleanBase64 = ref.base64Data.includes(',')
+        ? ref.base64Data.split(',')[1]
+        : ref.base64Data;
+      const buffer = Buffer.from(cleanBase64, 'base64');
+      if (buffer.length === 0 || buffer.length > 8 * 1024 * 1024) {
+        throw new Error('Each reference image must be under 8MB.');
+      }
+      const safeName = ref.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const storageFileName = `${uuidv4()}_${safeName}`;
+      const fullPath = path.resolve(uploadsRoot, storageFileName);
+      if (!fullPath.startsWith(uploadsRoot + path.sep)) {
+        throw new Error('Invalid reference upload path.');
+      }
+      fs.writeFileSync(fullPath, buffer);
+
+      const cloud = await uploadToSupabaseStorage({
+        userId,
+        folder: 'creative-references',
+        storageFileName,
+        mimeType: ref.mimeType,
+        buffer,
+      });
+
+      const asset: MediaAsset = {
+        id: uuidv4(),
+        userId,
+        projectId: null,
+        fileName: ref.fileName,
+        mimeType: ref.mimeType,
+        sizeBytes: buffer.length,
+        folder: 'creative-references',
+        mediaKind: 'image',
+        storageBucket: cloud.storageBucket,
+        storagePath: cloud.publicUrl ? cloud.storagePath : storageFileName,
+        publicUrl: cloud.publicUrl,
+        createdAt: new Date().toISOString(),
+      };
+      db.mediaAssets.unshift(asset);
+      queueSupabaseUpsert('media_assets', userId, mapMediaAssetRow(asset));
+      savedRefs.push({
+        assetId: asset.id,
+        fileName: asset.fileName,
+        mimeType: asset.mimeType,
+        roleLabel: ref.roleLabel,
+        storagePath: storageFileName,
+        url: cloud.publicUrl || undefined,
+        sizeKb: Math.max(1, Math.round(buffer.length / 1024)),
+      });
+    }
+  }
+  return savedRefs;
+}
+
+router.post('/creative/stream', async (req: AuthenticatedRequest, res) => {
+  const parsed = creativeRequestSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: 'Prompt and valid reference image details are required.' });
   }
 
-  const providerMap = {
-    image: 'Gemini Paid Image Synthesis (gemini-3.1-flash-lite-image)',
-    video: 'Gemini Omni Video / External Video Engine',
-    audio: 'Gemini TTS / Audio Synthesis Provider',
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders();
+
+  const abortController = new AbortController();
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      abortController.abort();
+    }
+  });
+
+  const emit = (payload: Record<string, unknown>) => {
+    if (!res.writableEnded && !abortController.signal.aborted) {
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    }
   };
 
   try {
-    const db = getDb();
-    const uploadsRoot = path.resolve(UPLOADS_DIR);
-    const savedRefs: Array<{
-      assetId: string;
-      fileName: string;
-      mimeType: string;
-      roleLabel: string;
-      storagePath: string;
-    }> = [];
+    emit({
+      type: 'status',
+      stage: 'creating',
+      text: parsed.data.referenceImages.length > 0
+        ? 'Uploading & preparing reference images...'
+        : 'Creating studio specification...',
+    });
 
-    for (const ref of parsed.data.referenceImages) {
-      if (ref.assetId) {
-        const existing = db.mediaAssets.find(
-          (a) => a.id === ref.assetId && a.userId === req.user!.id
-        );
-        if (existing) {
-          savedRefs.push({
-            assetId: existing.id,
-            fileName: existing.fileName,
-            mimeType: existing.mimeType,
-            roleLabel: ref.roleLabel,
-            storagePath: existing.storagePath,
-          });
-          continue;
-        }
-      }
-      if (ref.base64Data) {
-        const cleanBase64 = ref.base64Data.includes(',')
-          ? ref.base64Data.split(',')[1]
-          : ref.base64Data;
-        const buffer = Buffer.from(cleanBase64, 'base64');
-        if (buffer.length === 0 || buffer.length > 8 * 1024 * 1024) {
-          return res.status(400).json({ error: 'Each reference image must be under 8MB.' });
-        }
-        const safeName = ref.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
-        const storageFileName = `${uuidv4()}_${safeName}`;
-        const fullPath = path.resolve(uploadsRoot, storageFileName);
-        if (!fullPath.startsWith(uploadsRoot + path.sep)) {
-          return res.status(400).json({ error: 'Invalid reference upload path.' });
-        }
-        fs.writeFileSync(fullPath, buffer);
-        const asset: MediaAsset = {
-          id: uuidv4(),
-          userId: req.user!.id,
-          projectId: null,
-          fileName: ref.fileName,
-          mimeType: ref.mimeType,
-          sizeBytes: buffer.length,
-          folder: 'creative-references',
-          mediaKind: 'image',
-          storagePath: storageFileName,
-          createdAt: new Date().toISOString(),
-        };
-        db.mediaAssets.unshift(asset);
-        savedRefs.push({
-          assetId: asset.id,
-          fileName: asset.fileName,
-          mimeType: asset.mimeType,
-          roleLabel: ref.roleLabel,
-          storagePath: asset.storagePath,
-        });
-      }
+    const savedRefs = await persistCreativeReferences(req.user!.id, parsed.data.referenceImages);
+
+    emit({
+      type: 'status',
+      stage: 'analyzing',
+      text: savedRefs.length > 0
+        ? `Analyzing ${savedRefs.length} reference image(s) for ${parsed.data.aspectRatio} frame...`
+        : `Designing ${parsed.data.aspectRatio} creative direction...`,
+      referenceImages: savedRefs.map(({ assetId, fileName, mimeType, roleLabel, url, sizeKb }) => ({
+        assetId,
+        fileName,
+        mimeType,
+        roleLabel,
+        url,
+        sizeKb,
+      })),
+    });
+
+    const { text, modelUsed } = await streamGeminiCreativeSpec({
+      userId: req.user!.id,
+      modality: parsed.data.modality,
+      subType: parsed.data.subType,
+      aspectRatio: parsed.data.aspectRatio,
+      prompt: parsed.data.prompt,
+      referenceParts: savedRefs,
+      signal: abortController.signal,
+      onStatus: (statusText) => {
+        emit({ type: 'status', stage: 'generating', text: statusText });
+      },
+      onChunk: (chunkText) => {
+        emit({ type: 'chunk', text: chunkText });
+      },
+    });
+
+    if (!text && !abortController.signal.aborted) {
+      throw new Error('Model returned an empty response. Please try again.');
     }
 
+    const jobId = uuidv4();
+    const previewSvg = buildCreativePreviewSvg({
+      modality: parsed.data.modality,
+      subType: parsed.data.subType,
+      aspectRatio: parsed.data.aspectRatio,
+      prompt: parsed.data.prompt,
+      brief: text,
+      modelUsed,
+    });
+    const svgBuffer = Buffer.from(previewSvg, 'utf8');
+    const previewCloud = await uploadToSupabaseStorage({
+      userId: req.user!.id,
+      folder: 'creative-outputs',
+      storageFileName: `${jobId}.svg`,
+      mimeType: 'image/svg+xml',
+      buffer: svgBuffer,
+    });
+
+    const refKb = savedRefs.reduce((acc, r) => acc + r.sizeKb, 0);
+    const totalKb = Math.max(1, Math.round(svgBuffer.length / 1024) + refKb);
+
+    const db = getDb();
+    const job = {
+      id: jobId,
+      userId: req.user!.id,
+      modality: parsed.data.modality,
+      subType: parsed.data.subType,
+      aspectRatio: parsed.data.aspectRatio,
+      prompt: parsed.data.prompt,
+      generatedBrief: text,
+      referenceImages: savedRefs.map(({ assetId, fileName, mimeType, roleLabel, url, sizeKb }) => ({
+        assetId,
+        fileName,
+        mimeType,
+        roleLabel,
+        url,
+        sizeKb,
+      })),
+      modelUsed,
+      status: 'completed' as const,
+      providerRequired: CREATIVE_PROVIDER_MAP[parsed.data.modality],
+      outputUrl: previewCloud.publicUrl || `/api/workspace/creative/${jobId}/preview`,
+      storagePath: previewCloud.publicUrl ? previewCloud.storagePath : null,
+      sizeKb: totalKb,
+      createdAt: new Date().toISOString(),
+    };
+    db.creativeJobs.unshift(job);
+    saveDb();
+    queueSupabaseUpsert('creative_jobs', req.user!.id, mapCreativeJobRow(job));
+
+    emit({ type: 'done', job });
+    if (!res.writableEnded) res.end();
+  } catch (err) {
+    emit({
+      type: 'error',
+      error: err instanceof Error ? err.message : 'Creative studio generation failed.',
+    });
+    if (!res.writableEnded) res.end();
+  }
+});
+
+router.post('/creative', async (req: AuthenticatedRequest, res) => {
+  const parsed = creativeRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Prompt and valid reference image details are required.' });
+  }
+
+  try {
+    const savedRefs = await persistCreativeReferences(req.user!.id, parsed.data.referenceImages);
     const { text, modelUsed } = await generateGeminiCreativeSpec({
       userId: req.user!.id,
       modality: parsed.data.modality,
@@ -347,34 +702,94 @@ router.post('/creative', async (req: AuthenticatedRequest, res) => {
       referenceParts: savedRefs,
     });
 
+    const jobId = uuidv4();
+    const previewSvg = buildCreativePreviewSvg({
+      modality: parsed.data.modality,
+      subType: parsed.data.subType,
+      aspectRatio: parsed.data.aspectRatio,
+      prompt: parsed.data.prompt,
+      brief: text,
+      modelUsed,
+    });
+    const svgBuffer = Buffer.from(previewSvg, 'utf8');
+    const previewCloud = await uploadToSupabaseStorage({
+      userId: req.user!.id,
+      folder: 'creative-outputs',
+      storageFileName: `${jobId}.svg`,
+      mimeType: 'image/svg+xml',
+      buffer: svgBuffer,
+    });
+    const refKb = savedRefs.reduce((acc, r) => acc + r.sizeKb, 0);
+    const totalKb = Math.max(1, Math.round(svgBuffer.length / 1024) + refKb);
+
+    const db = getDb();
     const job = {
-      id: uuidv4(),
+      id: jobId,
       userId: req.user!.id,
       modality: parsed.data.modality,
       subType: parsed.data.subType,
       aspectRatio: parsed.data.aspectRatio,
       prompt: parsed.data.prompt,
       generatedBrief: text,
-      referenceImages: savedRefs.map(({ assetId, fileName, mimeType, roleLabel }) => ({
+      referenceImages: savedRefs.map(({ assetId, fileName, mimeType, roleLabel, url, sizeKb }) => ({
         assetId,
         fileName,
         mimeType,
         roleLabel,
+        url,
+        sizeKb,
       })),
       modelUsed,
-      status: 'configuration_required' as const,
-      providerRequired: providerMap[parsed.data.modality],
-      outputUrl: null,
+      status: 'completed' as const,
+      providerRequired: CREATIVE_PROVIDER_MAP[parsed.data.modality],
+      outputUrl: previewCloud.publicUrl || `/api/workspace/creative/${jobId}/preview`,
+      storagePath: previewCloud.publicUrl ? previewCloud.storagePath : null,
+      sizeKb: totalKb,
       createdAt: new Date().toISOString(),
     };
     db.creativeJobs.unshift(job);
     saveDb();
+    queueSupabaseUpsert('creative_jobs', req.user!.id, mapCreativeJobRow(job));
     res.status(201).json({ job });
   } catch (err) {
     res.status(500).json({
       error: err instanceof Error ? err.message : 'Creative studio generation failed.',
     });
   }
+});
+
+router.get('/creative/:id/preview', (req: AuthenticatedRequest, res) => {
+  const db = getDb();
+  const job = db.creativeJobs.find(
+    (j) => j.id === req.params.id && j.userId === req.user!.id
+  );
+  if (!job) return res.status(404).json({ error: 'Creative job not found.' });
+  const svg = buildCreativePreviewSvg({
+    modality: job.modality,
+    subType: job.subType,
+    aspectRatio: job.aspectRatio || '1:1',
+    prompt: job.prompt,
+    brief: job.generatedBrief,
+    modelUsed: job.modelUsed || 'gemini-3.5-flash-lite',
+  });
+  res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+  res.setHeader('Cache-Control', 'private, max-age=3600');
+  res.send(svg);
+});
+
+router.delete('/creative/:id', async (req: AuthenticatedRequest, res) => {
+  const db = getDb();
+  const idx = db.creativeJobs.findIndex(
+    (j) => j.id === req.params.id && j.userId === req.user!.id
+  );
+  if (idx === -1) return res.status(404).json({ error: 'Creative job not found.' });
+  const [removed] = db.creativeJobs.splice(idx, 1);
+  if (removed.storagePath) {
+    await deleteFromSupabaseStorage(req.user!.id, removed.storagePath);
+  }
+  saveDb();
+  queueSupabaseDelete('creative_jobs', req.user!.id, 'id', removed.id);
+  res.json({ ok: true });
 });
 
 // ─── Social Media Manager ─────────────────────────────────────────────────────
@@ -446,6 +861,7 @@ router.post('/social/generate', async (req: AuthenticatedRequest, res) => {
     };
     db.socialDrafts.unshift(draft);
     saveDb();
+    queueSupabaseUpsert('social_drafts', req.user!.id, mapSocialDraftRow(draft));
     res.status(201).json({ draft });
   } catch (err) {
     res.status(500).json({
@@ -475,6 +891,7 @@ router.post('/social/:id/publish', (req: AuthenticatedRequest, res) => {
   if (!account || account.status !== 'connected') {
     draft.status = 'not_connected_blocked';
     saveDb();
+    queueSupabaseUpsert('social_drafts', req.user!.id, mapSocialDraftRow(draft));
     return res.status(422).json({
       error: `API Token Required: ${
         account?.accountLabel || draft.platform
@@ -486,7 +903,20 @@ router.post('/social/:id/publish', (req: AuthenticatedRequest, res) => {
   }
   draft.status = 'approved';
   saveDb();
+  queueSupabaseUpsert('social_drafts', req.user!.id, mapSocialDraftRow(draft));
   res.json({ draft });
+});
+
+router.delete('/social/:id', (req: AuthenticatedRequest, res) => {
+  const db = getDb();
+  const idx = db.socialDrafts.findIndex(
+    (d) => d.id === req.params.id && d.userId === req.user!.id
+  );
+  if (idx === -1) return res.status(404).json({ error: 'Draft not found.' });
+  db.socialDrafts.splice(idx, 1);
+  saveDb();
+  queueSupabaseDelete('social_drafts', req.user!.id, 'id', req.params.id);
+  res.json({ ok: true });
 });
 
 // ─── Communication Center ─────────────────────────────────────────────────────
@@ -518,7 +948,20 @@ router.post('/communication/contacts', (req: AuthenticatedRequest, res) => {
   };
   db.verifiedContacts.unshift(contact);
   saveDb();
+  queueSupabaseUpsert('verified_contacts', req.user!.id, mapContactRow(contact));
   res.status(201).json({ contact });
+});
+
+router.delete('/communication/contacts/:id', (req: AuthenticatedRequest, res) => {
+  const db = getDb();
+  const idx = db.verifiedContacts.findIndex(
+    (c) => c.id === req.params.id && c.userId === req.user!.id
+  );
+  if (idx === -1) return res.status(404).json({ error: 'Contact not found.' });
+  db.verifiedContacts.splice(idx, 1);
+  saveDb();
+  queueSupabaseDelete('verified_contacts', req.user!.id, 'id', req.params.id);
+  res.json({ ok: true });
 });
 
 router.post('/communication/drafts', async (req: AuthenticatedRequest, res) => {
@@ -574,6 +1017,7 @@ router.post('/communication/drafts', async (req: AuthenticatedRequest, res) => {
   };
   db.communicationDrafts.unshift(draft);
   saveDb();
+  queueSupabaseUpsert('communication_drafts', req.user!.id, mapCommDraftRow(draft));
   res.status(201).json({ draft });
 });
 
@@ -591,6 +1035,7 @@ router.post('/communication/drafts/:id/send', (req: AuthenticatedRequest, res) =
   if (!account || account.status !== 'connected') {
     draft.status = 'not_connected_blocked';
     saveDb();
+    queueSupabaseUpsert('communication_drafts', req.user!.id, mapCommDraftRow(draft));
     return res.status(422).json({
       error: `Not Connected: Official ${draft.channel} API credentials are not configured. Message was not sent.`,
       draft,
@@ -598,7 +1043,20 @@ router.post('/communication/drafts/:id/send', (req: AuthenticatedRequest, res) =
   }
   draft.status = 'approved';
   saveDb();
+  queueSupabaseUpsert('communication_drafts', req.user!.id, mapCommDraftRow(draft));
   res.json({ draft });
+});
+
+router.delete('/communication/drafts/:id', (req: AuthenticatedRequest, res) => {
+  const db = getDb();
+  const idx = db.communicationDrafts.findIndex(
+    (d) => d.id === req.params.id && d.userId === req.user!.id
+  );
+  if (idx === -1) return res.status(404).json({ error: 'Draft not found.' });
+  db.communicationDrafts.splice(idx, 1);
+  saveDb();
+  queueSupabaseDelete('communication_drafts', req.user!.id, 'id', req.params.id);
+  res.json({ ok: true });
 });
 
 // ─── Memory, Notifications, Connected Apps, Analytics & Audit ────────────────
@@ -629,6 +1087,7 @@ router.post('/memory', (req: AuthenticatedRequest, res) => {
   };
   db.memories.unshift(item);
   saveDb();
+  queueSupabaseUpsert('memories', req.user!.id, mapMemoryRow(item));
   res.status(201).json({ memory: item });
 });
 
@@ -640,6 +1099,7 @@ router.delete('/memory/:id', (req: AuthenticatedRequest, res) => {
   if (idx === -1) return res.status(404).json({ error: 'Memory item not found.' });
   db.memories.splice(idx, 1);
   saveDb();
+  queueSupabaseDelete('memories', req.user!.id, 'id', req.params.id);
   res.json({ ok: true });
 });
 
@@ -652,10 +1112,17 @@ router.get('/notifications', (req: AuthenticatedRequest, res) => {
 
 router.post('/notifications/read-all', (req: AuthenticatedRequest, res) => {
   const db = getDb();
+  const updated = [];
   for (const n of db.notifications) {
-    if (n.userId === req.user!.id) n.isRead = true;
+    if (n.userId === req.user!.id) {
+      n.isRead = true;
+      updated.push(mapNotificationRow(n));
+    }
   }
   saveDb();
+  if (updated.length > 0) {
+    queueSupabaseUpsert('notifications', req.user!.id, updated);
+  }
   res.json({ ok: true });
 });
 
@@ -852,6 +1319,7 @@ router.post('/connected-apps', async (req: AuthenticatedRequest, res) => {
 
   db.connectedAccounts.push(account);
   saveDb();
+  queueSupabaseUpsert('connected_accounts', req.user!.id, mapConnectedAccountRow(account));
   recordAuditLog(
     req.user!.id,
     'ACCOUNT_ADDED',
@@ -895,6 +1363,7 @@ router.post('/connected-apps/:id/connect-token', async (req: AuthenticatedReques
   account.details = verify.details;
   account.lastVerifiedAt = new Date().toISOString();
   saveDb();
+  queueSupabaseUpsert('connected_accounts', req.user!.id, mapConnectedAccountRow(account));
 
   recordAuditLog(
     req.user!.id,
@@ -927,6 +1396,7 @@ router.post('/connected-apps/:id/verify', async (req: AuthenticatedRequest, res)
     account.details = verify.details;
     account.lastVerifiedAt = new Date().toISOString();
     saveDb();
+    queueSupabaseUpsert('connected_accounts', req.user!.id, mapConnectedAccountRow(account));
     return res.json({ account });
   }
 
@@ -936,6 +1406,7 @@ router.post('/connected-apps/:id/verify', async (req: AuthenticatedRequest, res)
       account.details = `YouTube channel "${ytMeta.title}" verified (${account.profileUrl}). Add an OAuth token for direct uploads.`;
       account.lastVerifiedAt = new Date().toISOString();
       saveDb();
+      queueSupabaseUpsert('connected_accounts', req.user!.id, mapConnectedAccountRow(account));
     }
   }
   res.json({ account });
@@ -983,6 +1454,7 @@ router.patch('/connected-apps/:id', (req: AuthenticatedRequest, res) => {
     }
   }
   saveDb();
+  queueSupabaseUpsert('connected_accounts', req.user!.id, mapConnectedAccountRow(account));
   res.json({ account });
 });
 
@@ -999,6 +1471,7 @@ router.delete('/connected-apps/:id', (req: AuthenticatedRequest, res) => {
   deleteAccountSecret(req.user!.id, target.id);
   db.connectedAccounts.splice(idx, 1);
   syncConnectedAccountsForUser(req.user!.id);
+  queueSupabaseDelete('connected_accounts', req.user!.id, 'id', target.id);
   recordAuditLog(
     req.user!.id,
     'ACCOUNT_REMOVED',
@@ -1016,6 +1489,21 @@ router.get('/analytics', (req: AuthenticatedRequest, res) => {
   res.json({ usage, auditLogs });
 });
 
+router.get('/supabase/status', async (_req: AuthenticatedRequest, res) => {
+  const status = await checkSupabaseSyncHealth();
+  res.json({ status });
+});
+
+router.get('/supabase/sql', (_req: AuthenticatedRequest, res) => {
+  res.json({ sql: getSupabaseSetupSql() });
+});
+
+router.post('/supabase/sync', async (req: AuthenticatedRequest, res) => {
+  await syncFullUserWorkspace(req.user!.id);
+  const status = await checkSupabaseSyncHealth();
+  res.json({ status, syncedAt: new Date().toISOString() });
+});
+
 router.get('/data/export', (req: AuthenticatedRequest, res) => {
   const db = getDb();
   const uid = req.user!.id;
@@ -1030,6 +1518,10 @@ router.get('/data/export', (req: AuthenticatedRequest, res) => {
     scheduledTasks: db.scheduledTasks.filter((s) => s.userId === uid),
     memories: db.memories.filter((m) => m.userId === uid),
     researchSessions: db.researchSessions.filter((r) => r.userId === uid),
+    creativeJobs: db.creativeJobs.filter((j) => j.userId === uid),
+    socialDrafts: db.socialDrafts.filter((s) => s.userId === uid),
+    verifiedContacts: db.verifiedContacts.filter((c) => c.userId === uid),
+    communicationDrafts: db.communicationDrafts.filter((d) => d.userId === uid),
     apiUsage: db.apiUsage.filter((u) => u.userId === uid),
   };
   res.json(exportBundle);

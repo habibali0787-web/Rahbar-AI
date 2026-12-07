@@ -420,6 +420,22 @@ export function AutomationView() {
                         <span>Retry</span>
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          setError(null);
+                          await api.deleteTask(task.id);
+                          setTasks((prev) => prev.filter((t) => t.id !== task.id));
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : 'Failed to delete task.');
+                        }
+                      }}
+                      aria-label="Delete task"
+                      className="p-1.5 rounded-lg border border-slate-800 text-slate-500 hover:text-rose-400"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
 

@@ -11,9 +11,15 @@ import {
 import {
   ensureUserProvisioned,
   getDb,
+  hydrateUserFromSupabaseByEmail,
   recordAuditLog,
   saveDb,
 } from '../services/database.ts';
+import {
+  mapPreferenceRow,
+  mapProfileRow,
+  queueSupabaseUpsert,
+} from '../services/supabaseSync.ts';
 
 const router = express.Router();
 
@@ -37,11 +43,12 @@ const preferencesUpdateSchema = z.object({
   sidebarCollapsed: z.boolean().optional(),
 });
 
-router.post('/login', (req, res) => {
+router.post('/login', async (req, res) => {
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid credentials.' });
   }
+  await hydrateUserFromSupabaseByEmail(parsed.data.email).catch(() => null);
   const profile = ensureUserProvisioned(parsed.data.email, parsed.data.fullName);
   const token = signSessionToken(profile);
   setSessionCookie(res, token, req);
@@ -93,6 +100,7 @@ router.patch('/profile', requireAuth, (req: AuthenticatedRequest, res) => {
   if (parsed.data.language !== undefined) profile.language = parsed.data.language;
   profile.updatedAt = new Date().toISOString();
   saveDb();
+  queueSupabaseUpsert('profiles', profile.id, mapProfileRow(profile), { email: profile.email });
   recordAuditLog(profile.id, 'PROFILE_UPDATED', 'profile', profile.id, 'Updated profile settings');
   res.json({ profile });
 });
@@ -109,6 +117,7 @@ router.patch('/preferences', requireAuth, (req: AuthenticatedRequest, res) => {
   }
   Object.assign(prefs, parsed.data, { updatedAt: new Date().toISOString() });
   saveDb();
+  queueSupabaseUpsert('user_preferences', req.user!.id, mapPreferenceRow(prefs));
   res.json({ preferences: prefs });
 });
 

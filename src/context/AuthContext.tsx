@@ -36,7 +36,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshNotifications = useCallback(async () => {
     try {
       const res = await api.getNotifications();
-      setNotifications(res.notifications);
+      setNotifications(Array.isArray(res?.notifications) ? res.notifications : []);
     } catch {
       // ignore if unauthenticated
     }
@@ -47,9 +47,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setError(null);
     try {
       const data = await api.getSession();
+      if (!data?.profile) {
+        setProfile(null);
+        setPreferences(null);
+        return;
+      }
       setProfile(data.profile);
-      setPreferences(data.preferences);
-      setCapabilities(data.capabilities);
+      setPreferences(data.preferences ?? null);
+      setCapabilities(data.capabilities ?? null);
       await refreshNotifications();
     } catch {
       setProfile(null);
@@ -96,7 +101,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const markAllNotificationsRead = async () => {
     await api.markNotificationsRead();
-    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    setNotifications((prev) =>
+      (Array.isArray(prev) ? prev : []).map((n) => ({ ...n, isRead: true }))
+    );
   };
 
   return (

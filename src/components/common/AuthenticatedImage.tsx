@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { getAuthHeaders, notifyUnauthorized } from '../../services/api';
 
 interface AuthenticatedImageProps {
-  assetId: string;
+  assetId?: string;
+  directUrl?: string | null;
   alt: string;
   fileName?: string;
   className?: string;
@@ -14,6 +15,7 @@ interface AuthenticatedImageProps {
 
 export function AuthenticatedImage({
   assetId,
+  directUrl,
   alt,
   fileName,
   className = 'w-full h-full object-cover',
@@ -32,9 +34,32 @@ export function AuthenticatedImage({
     setLoading(true);
     setFailed(false);
 
+    if (directUrl && /^https?:\/\//i.test(directUrl)) {
+      setObjectUrl(directUrl);
+      setLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+
+    const fetchUrl =
+      directUrl && directUrl.startsWith('/api/')
+        ? directUrl
+        : assetId
+        ? `/api/workspace/files/${encodeURIComponent(assetId)}/content`
+        : '';
+
+    if (!fetchUrl) {
+      setFailed(true);
+      setLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+
     (async () => {
       try {
-        const res = await fetch(`/api/workspace/files/${encodeURIComponent(assetId)}/content`, {
+        const res = await fetch(fetchUrl, {
           credentials: 'include',
           headers: getAuthHeaders(),
         });
@@ -62,13 +87,13 @@ export function AuthenticatedImage({
         URL.revokeObjectURL(createdUrl);
       }
     };
-  }, [assetId]);
+  }, [assetId, directUrl]);
 
   const handleDownload = () => {
     if (!objectUrl) return;
     const a = document.createElement('a');
     a.href = objectUrl;
-    a.download = fileName || `rahbar-image-${assetId.slice(0, 8)}.png`;
+    a.download = fileName || `rahbar-image-${(assetId || 'studio').slice(0, 8)}.png`;
     a.click();
   };
 

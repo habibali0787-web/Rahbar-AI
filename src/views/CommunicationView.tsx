@@ -1,4 +1,4 @@
-import { CheckCircle2, Mail, Plus, Send, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, Mail, Plus, Send, ShieldCheck, Trash2 } from 'lucide-react';
 import React, { useCallback, useEffect, useState } from 'react';
 import { StatusLabel } from '../components/common/StatusLabel';
 import { api } from '../services/api';
@@ -90,6 +90,32 @@ export function CommunicationView() {
     }
   };
 
+  const handleDeleteContact = async (contactId: string) => {
+    setFeedback(null);
+    try {
+      await api.deleteContact(contactId);
+      setContacts((prev) => prev.filter((c) => c.id !== contactId));
+      if (selectedContactId === contactId) {
+        setSelectedContactId('');
+      }
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'Failed to delete contact.');
+    }
+  };
+
+  const handleDeleteDraft = async (draftId: string) => {
+    setFeedback(null);
+    try {
+      await api.deleteCommDraft(draftId);
+      setDrafts((prev) => prev.filter((d) => d.id !== draftId));
+      if (previewDraft?.id === draftId) {
+        setPreviewDraft(null);
+      }
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'Failed to delete draft.');
+    }
+  };
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -158,7 +184,17 @@ export function CommunicationView() {
                       {c.channel} · {c.handle}
                     </div>
                   </div>
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteContact(c.id)}
+                      aria-label={`Delete contact ${c.name}`}
+                      className="p-1 text-slate-500 hover:text-rose-400"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               ))
             )}
@@ -275,21 +311,29 @@ export function CommunicationView() {
                 drafts.map((d) => (
                   <div
                     key={d.id}
-                    onClick={() => setPreviewDraft(d)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') setPreviewDraft(d);
-                    }}
-                    className="p-4 hover:bg-slate-800/35 cursor-pointer flex items-center justify-between gap-3"
+                    className="p-4 hover:bg-slate-800/35 flex items-center justify-between gap-3"
                   >
-                    <div className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewDraft(d)}
+                      className="min-w-0 flex-1 text-left"
+                    >
                       <div className="text-xs font-medium text-slate-100 truncate">
                         {d.recipientName} · {d.subject}
                       </div>
                       <div className="text-xs text-slate-400 truncate mt-0.5">{d.body}</div>
+                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <StatusLabel status={d.status} />
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteDraft(d.id)}
+                        aria-label="Delete draft"
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
-                    <StatusLabel status={d.status} />
                   </div>
                 ))
               )}

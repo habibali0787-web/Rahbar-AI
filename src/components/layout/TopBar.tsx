@@ -15,8 +15,9 @@ export function TopBar({ active, onSelect, onNewChat }: TopBarProps) {
   const { notifications, markAllNotificationsRead } = useAuth();
   const [notifOpen, setNotifOpen] = useState(false);
 
+  const safeNotifications = Array.isArray(notifications) ? notifications : [];
   const currentNav = NAV_ITEMS.find((n) => n.id === active);
-  const unreadCount = notifications.filter((n) => !n.isRead).length;
+  const unreadCount = safeNotifications.filter((n) => !n.isRead).length;
 
   return (
     <header className="h-14 shrink-0 border-b border-slate-800/80 bg-[#070B14]/95 backdrop-blur-sm px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
@@ -114,12 +115,12 @@ export function TopBar({ active, onSelect, onNewChat }: TopBarProps) {
               )}
             </div>
             <div className="max-h-72 overflow-y-auto divide-y divide-slate-800/70">
-              {notifications.length === 0 ? (
+              {safeNotifications.length === 0 ? (
                 <div className="p-4 text-xs text-slate-400 text-center">
                   No notifications yet.
                 </div>
               ) : (
-                notifications.slice(0, 12).map((n) => (
+                safeNotifications.slice(0, 12).map((n) => (
                   <div
                     key={n.id}
                     className={`p-3.5 text-xs ${

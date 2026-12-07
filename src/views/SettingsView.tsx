@@ -1,4 +1,4 @@
-import { Download, LogOut, Plus, Save, Trash2 } from 'lucide-react';
+import { Check, Copy, Database, Download, LogOut, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { StatusLabel } from '../components/common/StatusLabel';
 import { PWAInstallButton } from '../components/pwa/PWAInstallUI';
@@ -27,7 +27,7 @@ export function SettingsView() {
     preferences?.theme || 'dark'
   );
   const [defaultModel, setDefaultModel] = useState(
-    preferences?.defaultModel || 'gemini-4-hydrogen'
+    preferences?.defaultModel || 'gemini-3.5-flash-lite'
   );
   const [requireApproval, setRequireApproval] = useState(
     preferences?.requireApprovalForExternal ?? true
@@ -45,6 +45,18 @@ export function SettingsView() {
     useState<MemoryItem['category']>('preference');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [supabaseStatus, setSupabaseStatus] = useState<{
+    configured: boolean;
+    tablesReady: boolean;
+    bucketReady: boolean;
+    lastError: string | null;
+    lastSyncAt: string | null;
+    host: string | null;
+  } | null>(null);
+  const [supabaseSql, setSupabaseSql] = useState('');
+  const [sqlExpanded, setSqlExpanded] = useState(false);
+  const [sqlCopied, setSqlCopied] = useState(false);
+  const [syncingSupabase, setSyncingSupabase] = useState(false);
 
   useEffect(() => {
     api.getMemories()
@@ -53,6 +65,13 @@ export function SettingsView() {
         // Handled globally if unauthorized
       });
   }, []);
+
+  useEffect(() => {
+    if (tab !== 'data') return;
+    api.getSupabaseStatus()
+      .then((res) => setSupabaseStatus(res.status))
+      .catch(() => {});
+  }, [tab]);
 
   const handleSaveProfileAndPrefs = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -108,6 +127,38 @@ export function SettingsView() {
       URL.revokeObjectURL(url);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Export failed.');
+    }
+  };
+
+  const handleCopySql = async () => {
+    setError(null);
+    try {
+      let sql = supabaseSql;
+      if (!sql) {
+        const res = await api.getSupabaseSql();
+        sql = res.sql;
+        setSupabaseSql(sql);
+      }
+      await navigator.clipboard.writeText(sql);
+      setSqlCopied(true);
+      setTimeout(() => setSqlCopied(false), 2000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to copy Supabase SQL.');
+    }
+  };
+
+  const handleSyncAllToSupabase = async () => {
+    setSyncingSupabase(true);
+    setError(null);
+    try {
+      const res = await api.syncSupabaseWorkspace();
+      setSupabaseStatus(res.status);
+      setSavedNotice('All workspace data synced to Supabase.');
+      setTimeout(() => setSavedNotice(null), 2500);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Supabase sync failed.');
+    } finally {
+      setSyncingSupabase(false);
     }
   };
 
@@ -425,11 +476,102 @@ export function SettingsView() {
         <section className="rounded-xl border border-slate-800/90 bg-[#0B1222] p-6 space-y-5">
           <div>
             <h2 className="font-display text-base font-semibold text-slate-100">
-              Security, Storage & Data Management
+              Security, Storage &amp; Supabase Cloud Sync
             </h2>
             <p className="text-xs text-slate-400 mt-1">
-              Persistence mode: <span className="font-mono text-slate-200">{capabilities?.databaseMode}</span>. Supabase integration uses <span className="font-mono">SUPABASE_URL</span> & <span className="font-mono">SUPABASE_ANON_KEY</span>.
+              Connected with <span className="font-mono text-slate-200">SUPABASE_URL</span> &amp; <span className="font-mono text-slate-200">SUPABASE_ANON_KEY</span>. Images compress automatically to low-KB WebP/JPEG URLs, and deletes sync cleanly to Supabase.
             </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-800 bg-[#070B14] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Database className="w-4 h-4 text-blue-400" />
+                <span className="text-xs font-semibold text-slate-100">
+                  Supabase Database &amp; Storage ({supabaseStatus?.host || 'checking...'})
+                </span>
+              </div>
+              <StatusLabel
+                status={
+                  supabaseStatus?.tablesReady && supabaseStatus?.bucketReady
+                    ? 'connected'
+                    : supabaseStatus?.configured
+                    ? 'configuration_required'
+                    : 'not_connected'
+                }
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+              <div className="p-2.5 rounded-lg border border-slate-800/80 bg-[#0B1222]">
+                <div className="text-slate-400 text-[11px]">PostgreSQL Tables (21)</div>
+                <div className={supabaseStatus?.tablesReady ? 'text-emerald-400 font-medium' : 'text-amber-300 font-medium'}>
+                  {supabaseStatus?.tablesReady ? 'Ready & Syncing' : 'Run SQL Once'}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-lg border border-slate-800/80 bg-[#0B1222]">
+                <div className="text-slate-400 text-[11px]">Media Bucket (rahbar-media)</div>
+                <div className={supabaseStatus?.bucketReady ? 'text-emerald-400 font-medium' : 'text-amber-300 font-medium'}>
+                  {supabaseStatus?.bucketReady ? 'Active (Low-KB URLs)' : 'Created by SQL'}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-lg border border-slate-800/80 bg-[#0B1222]">
+                <div className="text-slate-400 text-[11px]">Last Cloud Sync</div>
+                <div className="text-slate-200 font-mono text-[11px] truncate">
+                  {supabaseStatus?.lastSyncAt
+                    ? new Date(supabaseStatus.lastSyncAt).toLocaleTimeString()
+                    : 'Waiting for SQL setup'}
+                </div>
+              </div>
+            </div>
+
+            {supabaseStatus?.lastError && (
+              <div className="text-xs text-amber-300 bg-amber-950/30 border border-amber-500/30 rounded-lg p-2.5">
+                {supabaseStatus.lastError}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleCopySql}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium"
+              >
+                {sqlCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{sqlCopied ? 'Copied SQL' : 'Copy Supabase SQL'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!supabaseSql) {
+                    const res = await api.getSupabaseSql();
+                    setSupabaseSql(res.sql);
+                  }
+                  setSqlExpanded((prev) => !prev);
+                }}
+                className="px-3 py-2 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs text-slate-200"
+              >
+                {sqlExpanded ? 'Hide SQL' : 'View SQL'}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleSyncAllToSupabase}
+                disabled={syncingSupabase}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-950/30 hover:bg-emerald-950/50 text-xs font-medium text-emerald-300 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncingSupabase ? 'animate-spin' : ''}`} />
+                <span>{syncingSupabase ? 'Syncing...' : 'Sync All Data to Supabase'}</span>
+              </button>
+              {savedNotice && <span className="text-xs text-emerald-400">{savedNotice}</span>}
+            </div>
+
+            {sqlExpanded && supabaseSql && (
+              <pre className="p-3 rounded-lg bg-[#05080F] border border-slate-800 text-[11px] font-mono text-slate-300 overflow-x-auto max-h-72">
+                {supabaseSql}
+              </pre>
+            )}
           </div>
 
           <div className="pt-4 border-t border-slate-800/80 space-y-3">
